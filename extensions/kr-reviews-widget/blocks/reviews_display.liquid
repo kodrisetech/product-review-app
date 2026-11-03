@@ -1,0 +1,74 @@
+{% assign reviews_product = block.settings.product | default: product %}
+
+<section
+  id="kr-reviews-{{ block.id }}"
+  hidden
+  class="kr-reviews"
+  data-product-id="{{ reviews_product.id }}"
+  data-star-colour="{{ block.settings.star_colour }}"
+  data-full-width="{{ block.settings.full_width }}"
+  style="--kr-review-max-height: {{ block.settings.max_height }}px;"
+  data-loading="{{ 'reviews.loading' | t | escape }}"
+  data-empty="{{ 'reviews.empty' | t | escape }}"
+  data-error="{{ 'reviews.load_error' | t | escape }}"
+  data-no-product="{{ 'reviews.select_product' | t | escape }}"
+  data-review-title="{{ 'reviews.review_title' | t | escape }}"
+  data-verified-purchase="{{ 'reviews.verified_purchase' | t | escape }}"
+  data-summary="{{ 'reviews.summary' | t: rating: '__RATING__', count: '__COUNT__' | escape }}"
+  data-summary-one="{{ 'reviews.summary_one' | t: rating: '__RATING__' | escape }}"
+  data-rating-label="{{ 'reviews.rating_label' | t: rating: '__RATING__' | escape }}"
+>
+  <h2 class="kr-reviews__heading">{{ 'reviews.heading' | t }}</h2>
+  <p class="kr-reviews__intro"></p>
+  <p class="kr-reviews__summary" aria-live="polite">{{ 'reviews.loading' | t }}</p>
+  <div class="kr-reviews__rating-breakdown" hidden role="group" aria-label="Ratings by star"></div>
+  <button class="kr-reviews__write" type="button">Write a review</button>
+  <p class="kr-reviews__write-message" role="status" aria-live="polite"></p>
+  <div class="kr-reviews__list" aria-busy="true"></div>
+  <div class="kr-reviews__carousel-controls" hidden aria-label="Review carousel navigation"></div>
+  {% assign review_form_id = block.id | append: '-embedded-form' %}
+  {% render 'review-form', form_id: review_form_id, form_product: reviews_product %}
+</section>
+
+
+
+
+
+{% schema %}
+{
+  "name": "Product reviews",
+  "target": "content",
+  "stylesheet": "reviews-display.css",
+  "javascript": "reviews-display.js",
+  "settings": [
+    {
+      "type": "product",
+      "id": "product",
+      "label": "Product",
+      "autofill": true
+    },
+    {
+      "type": "color",
+      "id": "star_colour",
+      "label": "Star colour",
+      "default": "#F5A623"
+    },
+    {
+      "type": "checkbox",
+      "id": "full_width",
+      "label": "Display reviews at full width",
+      "default": true
+    },
+    {
+      "type": "range",
+      "id": "max_height",
+      "label": "Reviews list maximum height",
+      "min": 300,
+      "max": 1200,
+      "step": 50,
+      "unit": "px",
+      "default": 700
+    }
+  ]
+}
+{% endschema %}

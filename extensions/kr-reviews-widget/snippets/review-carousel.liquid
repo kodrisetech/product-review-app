@@ -1,0 +1,21 @@
+{% doc %}
+  @param {string} widget_id - A unique storefront element id.
+  @param {string} variant - Either cards or testimonials.
+  @param {product} widget_product - Product associated with these reviews.
+  @param {string} widget_heading - Heading shown above the reviews.
+  @param {string} star_colour - Star color for this widget.
+{% enddoc %}
+<section id="{{ widget_id }}" class="kr-review-carousel kr-review-carousel--{{ variant }}" hidden data-product-id="{{ widget_product.id }}" data-heading="{{ widget_heading | escape }}" data-star-colour="{{ star_colour }}" data-variant="{{ variant }}">
+  <h2 class="kr-review-carousel__heading">{{ widget_heading | escape }}</h2>
+  {% if variant == 'testimonials' %}
+    <div class="kr-review-carousel__quote" aria-live="polite"></div>
+    <div class="kr-review-carousel__controls"><button type="button" data-direction="-1" aria-label="Previous testimonial">←</button><span></span><button type="button" data-direction="1" aria-label="Next testimonial">→</button></div>
+  {% elsif variant == 'snippets' %}
+    <div class="kr-review-carousel__snippet"></div>
+  {% else %}
+    <div class="kr-review-carousel__track" aria-label="Customer reviews"></div>
+    <div class="kr-review-carousel__navigation" hidden aria-label="Review carousel navigation"></div>
+  {% endif %}
+</section>
+
+

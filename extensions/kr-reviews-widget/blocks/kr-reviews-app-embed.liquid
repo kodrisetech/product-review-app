@@ -1,0 +1,17 @@
+<script
+  data-kr-reviews-config
+  data-proxy-url="{{ routes.root_url | append: 'apps/reviews' | escape }}"
+  data-collection-badges="{{ block.settings.collection_badges }}"
+></script>
+
+{% schema %}
+{
+  "name": "KR Reviews App Embed",
+  "target": "head",
+  "stylesheet": "app-embed.css",
+  "javascript": "app-embed.js",
+  "settings": [
+    { "type": "checkbox", "id": "collection_badges", "label": "Show ratings on collection and product cards", "default": true }
+  ]
+}
+{% endschema %}

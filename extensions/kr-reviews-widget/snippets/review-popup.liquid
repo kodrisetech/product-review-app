@@ -1,0 +1,13 @@
+{% doc %}
+  @param {string} widget_id - Unique widget element id.
+  @param {product} widget_product - Product whose reviews are featured.
+{% enddoc %}
+<aside id="{{ widget_id }}" class="kr-review-popup" hidden data-product-id="{{ widget_product.id }}" role="region" aria-label="Customer review">
+  <button class="kr-review-popup__close" type="button" aria-label="Dismiss customer review">×</button>
+  <div class="kr-review-popup__stars" role="img" aria-label="5 out of 5 stars"></div>
+  <p class="kr-review-popup__heading">Loved by our customers</p>
+  <blockquote class="kr-review-popup__body"></blockquote>
+  <p class="kr-review-popup__author"></p>
+</aside>
+
+

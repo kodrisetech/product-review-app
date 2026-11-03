@@ -1,5 +1,22 @@
 # Shopify App Template - React Router
 
+## Automated post-purchase review requests
+
+Once Shopify approves protected customer data access and the `orders/fulfilled` subscription is enabled in `shopify.app.toml`, orders create one review request per product after fulfillment. Merchants can turn requests on or off and set a delay from 1–60 days in the app’s **Review requests** page. `REVIEW_REQUEST_DELAY_DAYS` supplies the initial default. Product review links open the purchased product page, where the review form block should be enabled. The subscription is currently disabled so development preview can start before that approval.
+
+Configure these server environment variables to enable delivery through Resend:
+
+- `RESEND_API_KEY`: Resend API key.
+- `REVIEW_REQUEST_FROM_EMAIL`: verified sender, for example `Reviews <reviews@your-domain.com>`.
+- `REVIEW_REQUEST_CRON_SECRET`: a long random secret used by the scheduled caller.
+- `REVIEW_REQUEST_DELAY_DAYS`: optional initial delay in days; defaults to `7`.
+
+For local development, copy `.env.example` to `.env` and replace the placeholders. `.env` is ignored by Git. Create a Resend API key from [Resend API Keys](https://resend.com/api-keys), add and verify your sending domain under [Resend Domains](https://resend.com/domains), and use an email address on that verified domain as `REVIEW_REQUEST_FROM_EMAIL`. In production, add these values to the hosting provider's server-side environment settings. Never put the API key or cron secret in frontend code or commit them to the repository.
+
+Generate a cron secret with `openssl rand -hex 32`. Configure your hosting provider's scheduler to POST to `/api/review-requests/dispatch` at least daily, with `Authorization: Bearer <REVIEW_REQUEST_CRON_SECRET>`. The **Review requests** page shows which app-side credentials and webhook configuration it can detect; Shopify protected customer data approval and the external scheduler must be checked in their respective dashboards.
+
+Schedule a POST to `/api/review-requests/dispatch` with `Authorization: Bearer <REVIEW_REQUEST_CRON_SECRET>` at least daily. Each run sends at most 25 due emails. Review requests and their delivery status appear at **Review requests** in the app, where merchants can retry failed sends that have a valid product link.
+
 This is a template for building a [Shopify app](https://shopify.dev/docs/apps/getting-started) using [React Router](https://reactrouter.com/). It was forked from the [Shopify Remix app template](https://github.com/Shopify/shopify-app-template-remix) and converted to React Router.
 
 Rather than cloning this repo, follow the [Quick Start steps](https://github.com/Shopify/shopify-app-template-react-router#quick-start).
@@ -76,6 +93,8 @@ This template is configured with the Shopify Dev MCP. This instructs [Cursor](ht
 For more information on the Shopify Dev MCP please read [the documentation](https://shopify.dev/docs/apps/build/devmcp).
 
 ## Deployment
+
+For the Vercel setup, required environment variables, cron configuration, and database migration blocker, see [DEPLOYMENT.md](./DEPLOYMENT.md). The current SQLite database is for local development and must be replaced with durable shared storage before deploying this app to Vercel.
 
 ### Application Storage
 
@@ -235,3 +254,8 @@ Shopify:
 Internationalization:
 
 - [Internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
+
+
+### Product FAQ and review summary widgets
+
+Product FAQ questions and answers are managed in **Settings → Widgets → Product FAQ**. AI Review Summary is generated from approved review text when `OPENAI_API_KEY` is configured; without that key, the storefront widget still works and shows a rating-based summary. Set `OPENAI_REVIEW_SUMMARY_MODEL` to override the default model. The summary is cached in process memory for six hours. Both widgets default to Free; the settings include a Paid classification toggle that hides the widget on the storefront. Shopify subscription billing is not connected yet.

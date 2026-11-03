@@ -9,8 +9,9 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 model Session {
@@ -45,6 +46,12 @@ model Review {
   title          String?
   body           String
   status         String   @default("PENDING")
+  reviewType     String   @default("PRODUCT")
+  source         String   @default("STOREFRONT")
+  topic          String?
+  tags           String   @default("[]")
+  mediaUrls      String   @default("[]")
+  reply          String?
   verifiedPurchase Boolean @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -52,4 +59,61 @@ model Review {
   @@index([shop, status])
   @@index([shop, productId])
   @@index([shop, createdAt])
+}
+
+model ReviewRequest {
+  id            String    @id @default(cuid())
+  shop          String
+  orderId       String
+  customerId    String?
+  customerEmail String
+  customerName  String?
+  productId     String
+  productTitle  String
+  productHandle String?
+  status        String    @default("QUEUED")
+  lastError     String?
+  scheduledAt   DateTime
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([shop, orderId, productId])
+  @@index([shop, status, scheduledAt])
+  @@index([shop, customerId])
+}
+
+model ReviewRequestSettings {
+  id        String   @id @default(cuid())
+  shop      String   @unique
+  enabled   Boolean  @default(true)
+  delayDays Int      @default(7)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ReviewWidgetSettings {
+  id           String   @id @default(cuid())
+  shop         String   @unique
+  layout       String   @default("STANDARD")
+  accentColor  String   @default("#008060")
+  starColor    String   @default("#F5A623")
+  textColor    String   @default("#202223")
+  cardColor    String   @default("#FFFFFF")
+  heading      String   @default("Customer reviews")
+  intro        String   @default("Your feedback helps other shoppers make the right choice.")
+  formHeading  String   @default("Share your experience")
+  submitLabel  String   @default("Submit review")
+  updatedAt    DateTime @updatedAt
+}
+
+model WidgetCustomization {
+  id         String   @id @default(cuid())
+  shop       String
+  widgetType String
+  settings   String   @default("{}")
+  updatedAt  DateTime @updatedAt
+
+  @@unique([shop, widgetType])
+  @@index([shop])
 }

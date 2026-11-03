@@ -6,7 +6,13 @@ declare global {
 }
 
 if (process.env.NODE_ENV !== "production") {
-  if (!global.prismaGlobal) {
+  // Vite can preserve globalThis across hot reloads. If the Prisma schema
+  // gained a model, replace a client created from the previous generated
+  // schema so new route code doesn't read an undefined model delegate.
+  if (
+    !global.prismaGlobal ||
+    !Reflect.has(global.prismaGlobal, "widgetCustomization")
+  ) {
     global.prismaGlobal = new PrismaClient();
   }
 }

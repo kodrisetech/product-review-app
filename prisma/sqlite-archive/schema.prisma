@@ -1,0 +1,118 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "sqlite"
+  url      = "file:../dev.sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+
+model Review {
+  id             String   @id @default(cuid())
+  shop           String
+  productId      String
+  productTitle   String?
+  reviewerName   String
+  reviewerEmail  String?
+  rating         Int
+  title          String?
+  body           String
+  status         String   @default("PENDING")
+  reviewType     String   @default("PRODUCT")
+  source         String   @default("STOREFRONT")
+  topic          String?
+  tags           String   @default("[]")
+  mediaUrls      String   @default("[]")
+  reply          String?
+  verifiedPurchase Boolean @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([shop, status])
+  @@index([shop, productId])
+  @@index([shop, createdAt])
+}
+
+model ReviewRequest {
+  id            String    @id @default(cuid())
+  shop          String
+  orderId       String
+  customerId    String?
+  customerEmail String
+  customerName  String?
+  productId     String
+  productTitle  String
+  productHandle String?
+  status        String    @default("QUEUED")
+  lastError     String?
+  scheduledAt   DateTime
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([shop, orderId, productId])
+  @@index([shop, status, scheduledAt])
+  @@index([shop, customerId])
+}
+
+model ReviewRequestSettings {
+  id        String   @id @default(cuid())
+  shop      String   @unique
+  enabled   Boolean  @default(true)
+  delayDays Int      @default(7)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ReviewWidgetSettings {
+  id           String   @id @default(cuid())
+  shop         String   @unique
+  layout       String   @default("STANDARD")
+  accentColor  String   @default("#008060")
+  starColor    String   @default("#F5A623")
+  textColor    String   @default("#202223")
+  cardColor    String   @default("#FFFFFF")
+  heading      String   @default("Customer reviews")
+  intro        String   @default("Your feedback helps other shoppers make the right choice.")
+  formHeading  String   @default("Share your experience")
+  submitLabel  String   @default("Submit review")
+  updatedAt    DateTime @updatedAt
+}
+
+model WidgetCustomization {
+  id         String   @id @default(cuid())
+  shop       String
+  widgetType String
+  settings   String   @default("{}")
+  updatedAt  DateTime @updatedAt
+
+  @@unique([shop, widgetType])
+  @@index([shop])
+}

@@ -1,0 +1,12 @@
+{% assign widget_product = block.settings.product | default: product %}
+{% render 'review-popup', widget_id: block.id, widget_product: widget_product %}
+
+{% schema %}
+{
+  "name": "Pop-up Reviews",
+  "target": "content",
+  "settings": [
+    { "type": "product", "id": "product", "label": "Product", "autofill": true }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,6 @@
+.kr-ai-summary { width:100%; max-width:100%; margin:32px auto; padding:22px 24px; box-sizing:border-box; border:1px solid #e1e3e5; border-radius:14px; background:var(--kr-summary-card,#fff); color:var(--kr-summary-text,#202223); }
+.kr-ai-summary[hidden] { display:none!important; }
+.kr-ai-summary h2 { margin:0 0 12px; }
+.kr-ai-summary .kr-ai-summary__rating { margin-bottom:10px; font-weight:650; }
+.kr-ai-summary .kr-ai-summary__text { max-width:85ch; margin:0 0 12px; line-height:1.65; }
+.kr-ai-summary small { opacity:.72; }

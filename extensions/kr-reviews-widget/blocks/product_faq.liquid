@@ -1,0 +1,16 @@
+{% assign widget_product = block.settings.product | default: product %}
+<section id="kr-faq-{{ block.id }}" class="kr-faq" data-product-id="{{ widget_product.id }}" hidden>
+  <h2 class="kr-faq__heading">Frequently asked questions</h2>
+  <div class="kr-faq__items"></div>
+</section>
+
+
+{% schema %}
+{
+  "name": "Product FAQ",
+  "target": "content",
+  "stylesheet": "product-faq.css",
+  "javascript": "product-faq.js",
+  "settings": [{ "type": "product", "id": "product", "label": "Product", "autofill": true }]
+}
+{% endschema %}

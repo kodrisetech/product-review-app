@@ -1,0 +1,18 @@
+{% assign widget_product = block.settings.product | default: product %}
+<section id="kr-summary-{{ block.id }}" class="kr-ai-summary" data-product-id="{{ widget_product.id }}" hidden>
+  <h2 class="kr-ai-summary__heading">What shoppers are saying</h2>
+  <div class="kr-ai-summary__rating"></div>
+  <p class="kr-ai-summary__text"></p>
+  <small class="kr-ai-summary__source"></small>
+</section>
+
+
+{% schema %}
+{
+  "name": "AI Review Summary",
+  "target": "content",
+  "stylesheet": "ai-summary.css",
+  "javascript": "ai-summary.js",
+  "settings": [{ "type": "product", "id": "product", "label": "Product", "autofill": true }]
+}
+{% endschema %}

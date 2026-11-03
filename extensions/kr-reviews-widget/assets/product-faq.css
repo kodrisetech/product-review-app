@@ -1,0 +1,6 @@
+.kr-faq { width:100%; max-width:100%; margin:32px auto; padding:0 16px; box-sizing:border-box; color:var(--kr-faq-text,#202223); }
+.kr-faq[hidden] { display:none!important; }
+.kr-faq .kr-faq__heading { margin:0 0 16px; }
+.kr-faq details { margin:8px 0; padding:16px 18px; border:1px solid #e1e3e5; border-radius:10px; background:var(--kr-faq-card,#fff); }
+.kr-faq summary { cursor:pointer; font-weight:650; }
+.kr-faq details p { margin:12px 0 0; line-height:1.6; white-space:pre-wrap; }

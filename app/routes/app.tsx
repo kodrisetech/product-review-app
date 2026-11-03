@@ -1,9 +1,18 @@
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type {
+  HeadersFunction,
+  LinksFunction,
+  LoaderFunctionArgs,
+} from "react-router";
+import adminStylesUrl from "../styles/admin.css?url";
 import { Outlet, useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 
 import { authenticate } from "../shopify.server";
+
+export const links: LinksFunction = () => [
+  { rel: "stylesheet", href: adminStylesUrl },
+];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
@@ -17,11 +26,17 @@ export default function App() {
 
   return (
     <AppProvider apiKey={apiKey}>
-      <s-app-nav>
-        <s-link href="/app">Home</s-link>
-        <s-link href="/app/additional">Additional page</s-link>
-      </s-app-nav>
-      <Outlet />
+      <div className="kr-admin-shell">
+        <s-app-nav className="kr-admin-nav">
+          <s-link href="/app">Home</s-link>
+          <s-link href="/app/reviews">Reviews</s-link>
+          <s-link href="/app/review-requests">Review requests</s-link>
+          <s-link href="/app/settings">Settings</s-link>
+        </s-app-nav>
+        <main className="kr-admin-main">
+          <Outlet />
+        </main>
+      </div>
     </AppProvider>
   );
 }

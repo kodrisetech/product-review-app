@@ -1,0 +1,14 @@
+{% assign widget_product = block.settings.product | default: product %}
+{% render 'review-carousel', widget_id: block.id, variant: 'snippets', widget_product: widget_product, widget_heading: 'Customer review', star_colour: '#F5A623' %}
+
+{% schema %}
+{
+  "name": "Review Snippets",
+  "target": "content",
+  "stylesheet": "review-carousel.css",
+  "javascript": "review-carousel.js",
+  "settings": [
+    { "type": "product", "id": "product", "label": "Product", "autofill": true }
+  ]
+}
+{% endschema %}

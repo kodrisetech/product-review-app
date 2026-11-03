@@ -1,10 +1,13 @@
-{{ 'ratings.stars.label' | t }}:
+{% doc %}
+Renders a five-star display for a product rating.
+@param {number} rating - Rating value from zero to five
+@example
+{% render 'stars', rating: 4 %}
+{% enddoc %}
 
-{%- for i in (1..rating) -%}
-  ★
-{%- endfor -%}
-{%- assign blank_stars = 5 | minus: rating -%}
-{%- for i in (1..blank_stars) -%}
-  ☆
-{%- endfor -%}
+<span class="kr-rating-stars" aria-label="{{ 'reviews.rating_label' | t: rating: rating }}">
+  {%- for i in (1..rating) -%}★{%- endfor -%}
+  {%- assign blank_stars = 5 | minus: rating -%}
+  {%- for i in (1..blank_stars) -%}☆{%- endfor -%}
+</span>
 

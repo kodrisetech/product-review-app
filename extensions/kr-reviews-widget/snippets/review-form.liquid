@@ -1,0 +1,79 @@
+{% doc %}
+  @param {string} form_id - Unique identifier for this form instance.
+  @param {product} form_product - The product being reviewed.
+{% enddoc %}
+{% assign review_product = form_product %}
+
+<dialog
+  class="kr-review-form"
+  id="kr-review-form-{{ form_id }}"
+  data-product-id="{{ review_product.id }}"
+  data-product-title="{{ review_product.title | escape }}"
+  data-select-product="{{ 'reviews.form.select_product' | t | escape }}"
+  data-rating-prompt="{{ 'reviews.form.rating_prompt' | t | escape }}"
+  data-rating-selected="{{ 'reviews.form.rating_selected' | t: rating: 'RATING' | escape }}"
+  data-submitting="{{ 'reviews.form.submitting' | t | escape }}"
+  data-submitted="{{ 'reviews.form.submitted' | t | escape }}"
+  data-submit-error="{{ 'reviews.form.submit_error' | t | escape }}"
+  aria-labelledby="kr-review-form-title-{{ form_id }}"
+>
+  <button class="kr-review-form__close" type="button" aria-label="Close review form">×</button>
+  <h2 id="kr-review-form-title-{{ form_id }}">{{ 'reviews.form.heading' | t }}</h2>
+  <p class="kr-review-form__intro">{{ 'reviews.form.intro' | t }}</p>
+  {% if review_product %}<p class="kr-review-form__product">{{ review_product.title | escape }}</p>{% endif %}
+
+  <form class="kr-review-form__form" novalidate>
+    <p class="kr-review-form__step-label" aria-live="polite">Step 1 of 4 · Your rating</p>
+    <fieldset class="kr-review-form__step kr-review-form__rating" data-step="0">
+      <legend>{{ 'reviews.form.rating_label' | t }}</legend>
+      <div class="kr-review-form__stars" role="radiogroup" aria-label="{{ 'reviews.form.rating_label' | t | escape }}">
+        {% for value in (1..5) %}
+          <input
+            class="kr-review-form__radio"
+            id="kr-rating-{{ form_id }}-{{ value }}"
+            type="radio"
+            name="rating"
+            value="{{ value }}"
+            required
+            {% if value == 5 %}aria-describedby="kr-rating-help-{{ form_id }}"{% endif %}
+          >
+          <label class="kr-review-form__star" for="kr-rating-{{ form_id }}-{{ value }}" aria-label="{{ 'reviews.form.rating_option' | t: rating: value | escape }}">★</label>
+        {% endfor %}
+      </div>
+      <p class="kr-review-form__rating-help" id="kr-rating-help-{{ form_id }}" aria-live="polite">{{ 'reviews.form.rating_prompt' | t }}</p>
+    </fieldset>
+
+    <section class="kr-review-form__step" data-step="1" hidden>
+      <label for="kr-name-{{ form_id }}">Your name</label>
+      <input id="kr-name-{{ form_id }}" name="reviewerName" type="text" maxlength="100" autocomplete="name" required>
+      <label for="kr-email-{{ form_id }}">Email address (optional)</label>
+      <input id="kr-email-{{ form_id }}" name="reviewerEmail" type="email" maxlength="254" autocomplete="email">
+      <label class="kr-review-form__anonymous"><input name="anonymous" type="checkbox" value="true"> Post as anonymous</label>
+    </section>
+    <section class="kr-review-form__step" data-step="2" hidden>
+      <label for="kr-media-{{ form_id }}">Add photos (optional)</label>
+      <input id="kr-media-{{ form_id }}" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple>
+      <small>Up to 3 files: JPG, PNG, or WebP images up to 500 KB each, or one MP4/WebM video up to 1 MB.</small>
+      <div class="kr-review-form__previews" aria-live="polite"></div>
+    </section>
+    <section class="kr-review-form__step" data-step="3" hidden>
+      <label for="kr-title-{{ form_id }}">Give your review a title</label>
+      <input id="kr-title-{{ form_id }}" name="title" type="text" maxlength="150" required>
+      <label for="kr-body-{{ form_id }}">What did you think?</label>
+      <textarea id="kr-body-{{ form_id }}" name="body" rows="5" maxlength="5000" placeholder="{{ 'reviews.form.body_placeholder' | t | escape }}" required></textarea>
+    </section>
+    <div class="kr-review-form__controls">
+      <button class="kr-review-form__back" type="button" hidden>Back</button>
+      <button class="kr-review-form__next" type="button">Continue</button>
+      <button class="kr-review-form__submit" type="submit" hidden>{{ 'reviews.form.submit' | t }}</button>
+    </div>
+    <p class="kr-review-form__message" role="status" aria-live="polite"></p>
+  </form>
+</dialog>
+
+<script src="{{ 'review-form.js' | asset_url }}" defer></script>
+
+
+
+
+

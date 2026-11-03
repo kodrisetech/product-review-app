@@ -6,5 +6,35 @@
     "home": {
       "recommendationText": "Recommended Product!"
     }
+  },
+  "reviews": {
+    "form": {
+      "heading": "Share your experience",
+      "intro": "Your feedback helps other shoppers make the right choice.",
+      "rating_label": "Your rating",
+      "rating_prompt": "Choose a star rating",
+      "rating_option": "{{ rating }} out of 5 stars",
+      "rating_selected": "{{ rating }} out of 5 stars selected",
+      "name": "Your name",
+      "email": "Email address (optional)",
+      "title": "Give your review a title",
+      "body": "What did you think?",
+      "body_placeholder": "Tell us what you liked, how you use it, or what could be better…",
+      "submit": "Submit review",
+      "submitting": "Submitting your review…",
+      "submitted": "Thank you! Your review has been submitted for approval.",
+      "submit_error": "Unable to submit your review right now. Please try again.",
+      "select_product": "Select a product in this block’s settings or add this block to a product page."
+    },
+    "heading": "Customer reviews",
+    "loading": "Loading reviews…",
+    "empty": "No approved reviews yet.",
+    "load_error": "Reviews couldn’t be loaded right now.",
+    "select_product": "Select a product in this block’s settings or add this block to a product page.",
+    "review_title": "Product review",
+    "verified_purchase": "Verified purchase",
+    "summary": "{{ rating }} out of 5 · {{ count }} reviews",
+    "summary_one": "{{ rating }} out of 5 · 1 review",
+    "rating_label": "Rated {{ rating }} out of 5 stars"
   }
 }

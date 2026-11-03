@@ -1,0 +1,1 @@
+ALTER TABLE "Review" ADD COLUMN "mediaUrls" TEXT NOT NULL DEFAULT '[]';
