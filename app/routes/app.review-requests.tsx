@@ -116,10 +116,11 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   if (intent === "save-settings") {
-    const delayMinutes = Number(formData.get("delayMinutes"));
-    if (!Number.isInteger(delayMinutes) || delayMinutes < 1 || delayMinutes > 60 * 24 * 60) {
-      return { error: "Choose a delay between 1 minute and 60 days." };
+    const delayDays = Number(formData.get("delayDays"));
+    if (!Number.isInteger(delayDays) || delayDays < 1 || delayDays > 60) {
+      return { error: "Choose a delay between 1 and 60 days." };
     }
+    const delayMinutes = delayDays * 24 * 60;
 
     await db.reviewRequestSettings.upsert({
       where: { shop: session.shop },
@@ -331,10 +332,12 @@ export default function ReviewRequestsPage() {
               {statusBadge(readiness.cronSecretConfigured, "Secret configured")}
             </s-stack>
             <s-text>
-              This app includes a daily Vercel Cron schedule. Set CRON_SECRET
+              This app includes a daily Vercel Cron schedule at midnight UTC
+              (about 5:30 a.m. India time). Set CRON_SECRET
               in Vercel production and redeploy; Vercel sends it as the bearer
-              token when it calls /api/review-requests/dispatch. Each run sends
-              up to 25 due requests.
+              token when it calls /api/review-requests/dispatch. Hobby runs
+              have hourly precision, so delivery may be about an hour later.
+              Each run sends up to 25 due requests.
             </s-text>
           </s-box>
         </s-stack>
@@ -355,16 +358,18 @@ export default function ReviewRequestsPage() {
               checked={settings.enabled}
             />
             <s-number-field
-              label="Send after fulfillment (minutes)"
-              name="delayMinutes"
+              label="Send after fulfillment (days)"
+              name="delayDays"
               min={1}
-              max={60 * 24 * 60}
+              max={60}
               step={1}
-              value={String(settings.delayMinutes)}
+              value={String(Math.max(1, Math.ceil(settings.delayMinutes / (24 * 60))))}
               required
             />
             <s-text color="subdued">
-              The timer starts when a customer order is fulfilled. Supplier
+              The timer starts when a customer order is fulfilled. On Vercel
+              Hobby, due requests are processed once daily, so they may arrive
+              up to about 25 hours after the selected delay. Supplier
               purchase orders do not trigger review requests. When automation
               is disabled, new requests are not queued and existing queued
               requests are held. Changing the delay only affects future orders.

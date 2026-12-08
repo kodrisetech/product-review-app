@@ -3,7 +3,7 @@
   "crons": [
     {
       "path": "/api/review-requests/dispatch",
-      "schedule": "* * * * *"
+      "schedule": "0 0 * * *"
     }
   ]
 }

@@ -80,7 +80,7 @@ export async function action({ request }: ActionFunctionArgs) {
     : Number(process.env.REVIEW_REQUEST_DELAY_DAYS ?? "7") * 24 * 60;
   const configuredDelayMinutes = requestSettings?.delayMinutes ?? envDelayMinutes;
   const delayMinutes = Number.isFinite(configuredDelayMinutes)
-    ? Math.min(60 * 24 * 60, Math.max(1, Math.floor(configuredDelayMinutes)))
+    ? Math.min(60 * 24 * 60, Math.max(24 * 60, Math.floor(configuredDelayMinutes)))
     : 7 * 24 * 60;
   const scheduledAt = new Date(Date.now() + delayMinutes * 60 * 1000);
 

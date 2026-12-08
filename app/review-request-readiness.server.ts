@@ -6,7 +6,7 @@ export async function getReviewRequestReadiness() {
     ? Number(process.env.REVIEW_REQUEST_DELAY_MINUTES)
     : Number(process.env.REVIEW_REQUEST_DELAY_DAYS ?? "7") * 24 * 60;
   const defaultDelayMinutes = Number.isInteger(envDelayMinutes)
-    ? Math.min(60 * 24 * 60, Math.max(1, envDelayMinutes))
+    ? Math.min(60 * 24 * 60, Math.max(24 * 60, envDelayMinutes))
     : 7 * 24 * 60;
   const webhookEnv = process.env.SHOPIFY_FULFILLMENT_WEBHOOK_ENABLED?.trim().toLowerCase();
   let fulfillmentWebhookEnabled = webhookEnv === "true";
