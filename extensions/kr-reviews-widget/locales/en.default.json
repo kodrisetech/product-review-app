@@ -20,9 +20,10 @@
       "title": "Give your review a title",
       "body": "What did you think?",
       "body_placeholder": "Tell us what you liked, how you use it, or what could be better…",
+      "media_label": "Add photos or video (optional)",
       "submit": "Submit review",
       "submitting": "Submitting your review…",
-      "submitted": "Thank you! Your review has been submitted for approval.",
+      "submitted": "Thank you! Your review is submitted and awaiting approval. It will appear on the product page once approved.",
       "submit_error": "Unable to submit your review right now. Please try again.",
       "select_product": "Select a product in this block’s settings or add this block to a product page."
     },

@@ -9,7 +9,8 @@ if (!root || root.dataset.initialized === 'true') return;
     const ratingBreakdown = root.querySelector('.kr-reviews__rating-breakdown');
     const list = root.querySelector('.kr-reviews__list');
     const writeMessage = root.querySelector('.kr-reviews__write-message');
-    root.querySelector('.kr-reviews__write').addEventListener('click', () => {
+    const writeButton = root.querySelector('.kr-reviews__write');
+    writeButton.addEventListener('click', () => {
       const form = root.querySelector('.kr-review-form') || [...document.querySelectorAll('.kr-review-form')].find((item) => item.dataset.productId === root.dataset.productId);
       if (!form) {
         writeMessage.textContent = 'The review form is unavailable. Please refresh the page and try again.';
@@ -26,6 +27,13 @@ if (!root || root.dataset.initialized === 'true') return;
       form.showModal();
       form.querySelector('input[name="rating"]')?.focus({ preventScroll: true });
     });
+    if (
+      new URLSearchParams(window.location.search).get('kr_review') === '1' &&
+      !window.KRReviewsApp?.reviewRequestOpenHandled
+    ) {
+      if (window.KRReviewsApp) window.KRReviewsApp.reviewRequestOpenHandled = true;
+      window.setTimeout(() => writeButton.click(), 0);
+    }
     if (!window.KRReviewsApp?.proxyUrl) {
       root.remove();
       return;

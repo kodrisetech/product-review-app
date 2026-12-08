@@ -1,0 +1,4 @@
+productId,reviewerName,rating,title,body,reviewerEmail
+REPLACE_WITH_NUMERIC_PRODUCT_ID,Maya Carter,5,"Beautiful quality","The finish feels well made and it arrived as expected.",maya@example.com
+REPLACE_WITH_NUMERIC_PRODUCT_ID,Jordan Lee,4,"Great everyday choice","Easy to use and matches the product description.",jordan@example.com
+REPLACE_WITH_NUMERIC_PRODUCT_ID,Sam Rivera,5,"Would recommend","A lovely purchase and I would happily recommend it.",sam@example.com

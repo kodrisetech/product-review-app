@@ -1,2 +1,3 @@
 .kr-collection-rating { display:inline-flex; align-items:center; gap:6px; margin:6px 0; color:var(--kr-badge-text-color,#303336); font-size:var(--kr-badge-font-size,14px); line-height:1.4; }
-  .kr-collection-rating__stars { color:var(--kr-badge-star-color,#FFB400); letter-spacing:1px; }
+.kr-collection-rating__stars { color:var(--kr-badge-star-color,#108474); letter-spacing:1px; }
+.kr-collection-rating__text { color:inherit; }

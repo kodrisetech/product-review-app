@@ -2,7 +2,7 @@
 
 ## Current readiness
 
-The React Router Vercel preset, PostgreSQL Prisma schema, and daily Vercel Cron entry are configured in this repository. The review-request dispatcher accepts the authenticated GET requests Vercel Cron sends. SQLite migration history is preserved under `prisma/sqlite-archive/`; the active migrations are PostgreSQL-only. Existing local SQLite records are not copied automatically, so export/migrate any data you need before retiring that database.
+The React Router Vercel preset, PostgreSQL Prisma schema, and minute-frequency Vercel Cron entry are configured in this repository. The review-request dispatcher accepts the authenticated GET requests Vercel Cron sends. Once-per-minute Cron schedules require Vercel Pro or Enterprise; Hobby supports daily schedules only. SQLite migration history is preserved under `prisma/sqlite-archive/`; the active migrations are PostgreSQL-only. Existing local SQLite records are not copied automatically, so export/migrate any data you need before retiring that database.
 
 ## Deployment steps
 
@@ -21,7 +21,7 @@ The React Router Vercel preset, PostgreSQL Prisma schema, and daily Vercel Cron 
    - `OPENAI_API_KEY` only if AI summaries should use generated summaries
 4. **Configure the Shopify app URLs** in the Shopify Dev Dashboard for the production app. Set the app URL to the same HTTPS URL as `SHOPIFY_APP_URL`, and add the callback `https://YOUR_DOMAIN/auth/callback`. This repository's `shopify.app.toml` still has the placeholder `https://example.com`; replace it with the real production URL before deploying the app configuration. Keep the app proxy path `/proxy/reviews` and its `/apps/reviews` storefront route.
 5. **Deploy Shopify configuration and extensions** with the production app selected: run `shopify app config link`, link the production app, verify the generated config, then run `shopify app deploy`. Do not deploy the development app's config over the production app.
-6. **Deploy the Vercel production branch** and verify embedded Shopify authentication, `/apps/reviews`, review submissions, media display, and webhooks. Vercel Cron runs only on production deployments. The configured job calls `/api/review-requests/dispatch` daily at 06:00 UTC (11:30 AM India time); on Vercel Hobby, scheduled execution is limited to once daily and may run within the scheduled hour.
+6. **Deploy the Vercel production branch** and verify embedded Shopify authentication, `/apps/reviews`, review submissions, media display, and webhooks. Vercel Cron runs only on production deployments. The configured job calls `/api/review-requests/dispatch` every minute on supported Vercel plans.
 7. **Enable automatic review emails separately.** The current Shopify config does not subscribe to `orders/fulfilled`, and Shopify protected customer data access is required for order email data. Request approval, enable the subscription in the production app configuration, deploy a new Shopify app version, and confirm the Review Requests page reports it as configured.
 
 The review form currently includes media as base64 in the request and stores it in PostgreSQL. Current form limits keep its upload payload below Vercel's 4.5 MB Function request limit, but object storage is a better next step as media volume grows.

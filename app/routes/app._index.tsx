@@ -21,9 +21,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     : null;
   const reviewWidgetEditorUrl = apiKey
     ? `https://${shop}/admin/themes/current/editor?${new URLSearchParams({
-        context: "apps",
         template: "product",
-        activateAppId: `${apiKey}/${REVIEW_WIDGET_HANDLE}`,
+        addAppBlockId: `${apiKey}/${REVIEW_WIDGET_HANDLE}`,
+        target: "mainSection",
       }).toString()}`
     : null;
 
@@ -297,9 +297,10 @@ export default function Index() {
                 <s-stack gap="small">
                   <s-heading>Step 2 · Add the review widget</s-heading>
                   <s-text color="subdued">
-                    Add both the Product reviews and Review submission form
-                    blocks to a product template. The form opens in a pop-up
-                    when shoppers choose “Write a review.”
+                    Add the Product reviews block to a product template. It
+                    includes the review form, which opens in a pop-up when
+                    shoppers choose “Write a review.” Add the standalone Review
+                    submission form block only if you want a separate form.
                   </s-text>
                   <s-badge
                     tone={
@@ -359,9 +360,10 @@ export default function Index() {
                 </s-button>
               )}
               <s-text color="subdued">
-                Enable the embed and add the widget in the theme editor, then
-                save and publish. Status reflects Shopify’s published theme. You
-                can add the form block separately if you want a standalone form.
+                Enable the embed and add the Product reviews block in the theme
+                editor, then save and publish. Status reflects Shopify’s
+                published theme. The standalone Review submission form block is
+                optional.
               </s-text>
             </s-stack>
           </s-box>
@@ -394,8 +396,7 @@ export default function Index() {
           </s-grid>
           <s-stack direction="inline" gap="base" padding="base">
             <s-button href="/app/reviews">Open review management</s-button>
-            <s-button href="/app/review-requests">Review requests</s-button>
-            <s-button href="/app/review-requests">Request settings</s-button>
+            <s-button href="/app/review-requests">Automated review requests</s-button>
           </s-stack>
         </s-section>
       </s-page>

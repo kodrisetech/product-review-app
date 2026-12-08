@@ -37,7 +37,8 @@ export async function action({ request }: ActionFunctionArgs) {
   const requestSettings = await db.reviewRequestSettings.findUnique({
     where: { shop },
   });
-  if (requestSettings?.enabled === false) return new Response();
+  // Require explicit merchant opt-in; an absent settings row is disabled.
+  if (!requestSettings?.enabled) return new Response();
 
   const items = new Map<string, string>();
   for (const item of order.line_items ?? []) {
@@ -74,12 +75,14 @@ export async function action({ request }: ActionFunctionArgs) {
   const customerName = [order.customer?.first_name, order.customer?.last_name]
     .filter(Boolean)
     .join(" ") || null;
-  const configuredDelay = requestSettings?.delayDays ??
-    Number(process.env.REVIEW_REQUEST_DELAY_DAYS ?? "7");
-  const delayDays = Number.isFinite(configuredDelay)
-    ? Math.min(60, Math.max(1, Math.floor(configuredDelay)))
-    : 7;
-  const scheduledAt = new Date(Date.now() + delayDays * 24 * 60 * 60 * 1000);
+  const envDelayMinutes = process.env.REVIEW_REQUEST_DELAY_MINUTES
+    ? Number(process.env.REVIEW_REQUEST_DELAY_MINUTES)
+    : Number(process.env.REVIEW_REQUEST_DELAY_DAYS ?? "7") * 24 * 60;
+  const configuredDelayMinutes = requestSettings?.delayMinutes ?? envDelayMinutes;
+  const delayMinutes = Number.isFinite(configuredDelayMinutes)
+    ? Math.min(60 * 24 * 60, Math.max(1, Math.floor(configuredDelayMinutes)))
+    : 7 * 24 * 60;
+  const scheduledAt = new Date(Date.now() + delayMinutes * 60 * 1000);
 
   await Promise.all([...items].map(([productId, productTitle]) =>
     db.reviewRequest.upsert({

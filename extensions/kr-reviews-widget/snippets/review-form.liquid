@@ -51,7 +51,7 @@
       <label class="kr-review-form__anonymous"><input name="anonymous" type="checkbox" value="true"> Post as anonymous</label>
     </section>
     <section class="kr-review-form__step" data-step="2" hidden>
-      <label for="kr-media-{{ form_id }}">Add photos (optional)</label>
+      <label for="kr-media-{{ form_id }}">{{ 'reviews.form.media_label' | t }}</label>
       <input id="kr-media-{{ form_id }}" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple>
       <small>Up to 3 files: JPG, PNG, or WebP images up to 500 KB each, or one MP4/WebM video up to 1 MB.</small>
       <div class="kr-review-form__previews" aria-live="polite"></div>

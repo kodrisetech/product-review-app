@@ -25,10 +25,18 @@ function getProductId(value: unknown): string | null {
 
 const DEFAULT_APPEARANCES = {
   badge: {
-    starColor: "#FFB400",
+    starColor: "#108474",
     textColor: "#303336",
     fontSize: 14,
-    showCount: true,
+    usePrimaryStarColor: true,
+    productEnabled: true,
+    collectionEnabled: true,
+    textDisplay: "stars-and-text",
+    noReviewsText: "No reviews",
+    reviewText: "{{ n }} review/reviews",
+    showWhenNoReviews: true,
+    starCount: 5,
+    customCss: "",
   },
   cards: {
     heading: "What customers are saying",
@@ -105,9 +113,14 @@ const DEFAULT_APPEARANCES = {
 };
 
 async function getAppearances(shop: string) {
-  const rows = db.widgetCustomization?.findMany
-    ? await db.widgetCustomization.findMany({ where: { shop } })
-    : [];
+  const [rows, generalSettings] = await Promise.all([
+    db.widgetCustomization?.findMany
+      ? db.widgetCustomization.findMany({ where: { shop } })
+      : Promise.resolve([]),
+    db.reviewWidgetSettings?.findUnique
+      ? db.reviewWidgetSettings.findUnique({ where: { shop }, select: { starColor: true } })
+      : Promise.resolve(null),
+  ]);
   const appearances: Record<string, Record<string, unknown>> = structuredClone(
     DEFAULT_APPEARANCES,
   );
@@ -121,6 +134,9 @@ async function getAppearances(shop: string) {
     } catch {
       /* Ignore invalid saved JSON and retain defaults. */
     }
+  }
+  if (appearances.badge.usePrimaryStarColor && generalSettings?.starColor) {
+    appearances.badge.starColor = generalSettings.starColor;
   }
   return appearances;
 }

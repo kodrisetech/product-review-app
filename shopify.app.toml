@@ -1,13 +1,13 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "a31e88ea1dc93d91b52c3e93eb849407"
-application_url = "https://example.com"
+application_url = "https://product-review-app-theta.vercel.app/"
 embedded = true
 name = "KR Product Reviews App & UGC"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_products,read_orders,write_products,write_metaobjects,write_metaobject_definitions"
+scopes = "read_products,read_orders,write_products,write_metaobjects,write_metaobject_definitions,write_app_proxy"
 
 [product.metafields.app.demo_info]
 type = "single_line_text_field"
@@ -45,6 +45,10 @@ api_version = "2027-01"
   topics = [ "app/scopes_update" ]
 
   [[webhooks.subscriptions]]
+  uri = "/webhooks/orders_fulfilled"
+  topics = [ "orders/fulfilled" ]
+
+  [[webhooks.subscriptions]]
   uri = "/webhooks/customers_data_request"
   compliance_topics = [ "customers/data_request" ]
 
@@ -57,10 +61,11 @@ api_version = "2027-01"
   compliance_topics = [ "shop/redact" ]
 
 [auth]
-redirect_urls = [ "https://example.com/auth/callback" ]
+redirect_urls = [
+  "https://product-review-app-theta.vercel.app/auth/callback"
+]
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = true
 
 [app_proxy]

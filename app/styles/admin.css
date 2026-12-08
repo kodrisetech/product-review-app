@@ -85,6 +85,17 @@
   gap: 6px;
   font-weight: 600;
 }
+.kr-editor-controls > label.kr-check-control {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  font-weight: 500;
+  cursor: pointer;
+}
 .kr-editor-exit {
   padding: 10px 16px;
   border: 1px solid #8c9196;
@@ -115,6 +126,9 @@
   padding: 12px;
   border: 1px solid #dfe3e8;
   border-radius: 8px;
+}
+.kr-editor-palette--badge {
+  grid-template-columns: minmax(0, 1fr);
 }
 .kr-layout-controls,
 .kr-faq-editor {
@@ -152,11 +166,18 @@
   font-weight: 650;
 }
 .kr-editor-palette label {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   font-size: 13px;
+}
+.kr-editor-palette label small {
+  grid-column: 1 / -1;
+  color: var(--kr-admin-muted, #61666a);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
 }
 .kr-editor-palette input {
   width: 38px;
@@ -166,14 +187,18 @@
   border-radius: 5px;
   background: white;
 }
-.kr-check-control {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.kr-check-control input {
+.kr-editor-controls > label.kr-check-control > input[type="checkbox"] {
+  appearance: auto;
   width: 18px;
   height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  padding: 0;
+  border: initial;
+  border-radius: 2px;
+  background: initial;
+  color: initial;
+  accent-color: var(--kr-admin-green, #008060);
 }
 .kr-badge-preview {
   min-height: 420px;

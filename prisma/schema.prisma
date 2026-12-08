@@ -86,8 +86,10 @@ model ReviewRequest {
 model ReviewRequestSettings {
   id        String   @id @default(cuid())
   shop      String   @unique
-  enabled   Boolean  @default(true)
-  delayDays Int      @default(7)
+  enabled   Boolean  @default(false)
+  delayMinutes Int  @default(10080)
+  /// Kept temporarily so already-running deployments remain compatible during rollout.
+  delayDays Int @default(7)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

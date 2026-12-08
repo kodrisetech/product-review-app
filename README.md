@@ -2,20 +2,22 @@
 
 ## Automated post-purchase review requests
 
-Once Shopify approves protected customer data access and the `orders/fulfilled` subscription is enabled in `shopify.app.toml`, orders create one review request per product after fulfillment. Merchants can turn requests on or off and set a delay from 1–60 days in the app’s **Review requests** page. `REVIEW_REQUEST_DELAY_DAYS` supplies the initial default. Product review links open the purchased product page, where the review form block should be enabled. The subscription is currently disabled so development preview can start before that approval.
+Automated review requests email customers after an order is fulfilled. KR Reviews creates one request per purchased product, waits for the selected 1–60 day delay, and sends it through Resend. The product link opens the purchased product page. Customer submissions go to **Reviews → Pending** and remain hidden on the storefront until approved. Automation is off until the merchant explicitly enables it.
+
+Order intake requires Shopify to approve protected customer data access and the `orders/fulfilled` subscription to be enabled in `shopify.app.toml`. That subscription is intentionally disabled until Shopify grants the required customer email access, so development preview can start without protected data approval.
 
 Configure these server environment variables to enable delivery through Resend:
 
 - `RESEND_API_KEY`: Resend API key.
 - `REVIEW_REQUEST_FROM_EMAIL`: verified sender, for example `Reviews <reviews@your-domain.com>`.
-- `REVIEW_REQUEST_CRON_SECRET`: a long random secret used by the scheduled caller.
-- `REVIEW_REQUEST_DELAY_DAYS`: optional initial delay in days; defaults to `7`.
+- `CRON_SECRET`: a long random secret used to authorize Vercel Cron. `REVIEW_REQUEST_CRON_SECRET` is also accepted for manual schedulers.
+- `REVIEW_REQUEST_DELAY_MINUTES`: optional default delay after fulfillment, in minutes; defaults to `10080` (7 days). Per-shop settings in the app override this fallback.
 
 For local development, copy `.env.example` to `.env` and replace the placeholders. `.env` is ignored by Git. Create a Resend API key from [Resend API Keys](https://resend.com/api-keys), add and verify your sending domain under [Resend Domains](https://resend.com/domains), and use an email address on that verified domain as `REVIEW_REQUEST_FROM_EMAIL`. In production, add these values to the hosting provider's server-side environment settings. Never put the API key or cron secret in frontend code or commit them to the repository.
 
-Generate a cron secret with `openssl rand -hex 32`. Configure your hosting provider's scheduler to POST to `/api/review-requests/dispatch` at least daily, with `Authorization: Bearer <REVIEW_REQUEST_CRON_SECRET>`. The **Review requests** page shows which app-side credentials and webhook configuration it can detect; Shopify protected customer data approval and the external scheduler must be checked in their respective dashboards.
+Generate a cron secret with `openssl rand -hex 32` and add it as `CRON_SECRET` in the Vercel production environment. `vercel.json` schedules `/api/review-requests/dispatch` every minute so requests can be sent close to their configured delay. Vercel requires Pro or Enterprise for once-per-minute schedules; Hobby supports only daily schedules. Redeploy after setting the secret. The app accepts the bearer token Vercel sends for cron jobs. The **Review requests** page shows the credentials and webhook configuration it can detect; protected customer data access must be configured in Shopify's Dev Dashboard.
 
-Schedule a POST to `/api/review-requests/dispatch` with `Authorization: Bearer <REVIEW_REQUEST_CRON_SECRET>` at least daily. Each run sends at most 25 due emails. Review requests and their delivery status appear at **Review requests** in the app, where merchants can retry failed sends that have a valid product link.
+Each scheduled run sends at most 25 due emails. Requests and their delivery status appear on the app's **Automated review requests** page, where merchants can retry failures that have a valid product link. Turning automation off holds queued requests.
 
 This is a template for building a [Shopify app](https://shopify.dev/docs/apps/getting-started) using [React Router](https://reactrouter.com/). It was forked from the [Shopify Remix app template](https://github.com/Shopify/shopify-app-template-remix) and converted to React Router.
 

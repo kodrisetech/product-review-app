@@ -1,6 +1,9 @@
+{% assign proxy_path = block.settings.proxy_path | default: 'apps/reviews' %}
+{% assign proxy_url = routes.root_url | append: proxy_path %}
+
 <script
   data-kr-reviews-config
-  data-proxy-url="{{ routes.root_url | append: 'apps/reviews' | escape }}"
+  data-proxy-url="{{ proxy_url | escape }}"
   data-collection-badges="{{ block.settings.collection_badges }}"
 ></script>
 
@@ -11,6 +14,13 @@
   "stylesheet": "app-embed.css",
   "javascript": "app-embed.js",
   "settings": [
+    {
+      "type": "text",
+      "id": "proxy_path",
+      "label": "App Proxy path",
+      "info": "Enter the path after your store domain, for example apps/reviews-1.",
+      "default": "apps/reviews"
+    },
     { "type": "checkbox", "id": "collection_badges", "label": "Show ratings on collection and product cards", "default": true }
   ]
 }

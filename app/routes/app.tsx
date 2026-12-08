@@ -30,7 +30,7 @@ export default function App() {
         <s-app-nav className="kr-admin-nav">
           <s-link href="/app">Home</s-link>
           <s-link href="/app/reviews">Reviews</s-link>
-          <s-link href="/app/review-requests">Review requests</s-link>
+          <s-link href="/app/review-requests">Review requests and emails</s-link>
           <s-link href="/app/settings">Settings</s-link>
         </s-app-nav>
         <main className="kr-admin-main">

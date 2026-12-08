@@ -15,16 +15,17 @@ const [reviewStyles, formStyles, reviewScript] = await Promise.all([
   readFile(new URL("reviews-display.js", sourceDirectory), "utf8"),
 ]);
 
-const storefrontScript = await transform(
-  reviewScript,
-  {
-    minify: true,
-    target: "es2020",
-    legalComments: "none",
-  },
-);
+const storefrontScript = await transform(reviewScript, {
+  minify: true,
+  target: "es2020",
+  legalComments: "none",
+});
 
 await Promise.all([
+  writeFile(
+    new URL("review-form.css", assetDirectory),
+    `${formStyles.trim()}\n`,
+  ),
   writeFile(
     new URL("reviews-display.css", assetDirectory),
     `${reviewStyles.trim()}\n\n${formStyles.trim()}\n`,

@@ -29,10 +29,18 @@ const DEFAULT_WIDGET_SETTINGS = {
 };
 const DEFAULT_APPEARANCES = {
   badge: {
-    starColor: "#FFB400",
+    starColor: "#108474",
     textColor: "#303336",
     fontSize: 14,
-    showCount: true,
+    usePrimaryStarColor: true,
+    productEnabled: true,
+    collectionEnabled: true,
+    textDisplay: "stars-and-text",
+    noReviewsText: "No reviews",
+    reviewText: "{{ n }} review/reviews",
+    showWhenNoReviews: true,
+    starCount: 5,
+    customCss: "",
   },
   cards: {
     heading: "What customers are saying",
@@ -118,6 +126,7 @@ const WIDGET_TYPES = [
   ["product-faq", "Product FAQ"],
   ["ai-review-summary", "AI Review Summary"],
 ] as const;
+const WIDGET_CARD_TYPES = [WIDGET_TYPES[0], ["star-badge", "Star rating badge"] as const, ...WIDGET_TYPES.slice(1)];
 const EXTRA_PANELS = [
   ["star-badge", "Star rating badge"],
   ["coupons", "Coupon rewards"],
@@ -241,7 +250,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
     saved: url.searchParams.get("saved") === "1",
     couponSettings,
     referralSettings,
+    aiSummaryConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
     shop: session.shop,
+    discountsUrl: `https://admin.shopify.com/store/${encodeURIComponent(session.shop.replace(/\.myshopify\.com$/, ""))}/discounts`,
     pricingPlanUrl: process.env.SHOPIFY_APP_HANDLE
       ? `https://admin.shopify.com/store/${encodeURIComponent(session.shop.replace(/\.myshopify\.com$/, ""))}/charges/${encodeURIComponent(process.env.SHOPIFY_APP_HANDLE)}/pricing_plans`
       : null,
@@ -376,7 +387,15 @@ export async function action({ request }: ActionFunctionArgs) {
           20,
           Math.max(11, Number(data.get("fontSize")) || 14),
         ),
-        showCount: data.get("showCount") === "on",
+        usePrimaryStarColor: data.get("usePrimaryStarColor") === "on",
+        productEnabled: data.get("productEnabled") === "on",
+        collectionEnabled: data.get("collectionEnabled") === "on",
+        textDisplay: data.get("textDisplay") === "stars-only" ? "stars-only" : "stars-and-text",
+        noReviewsText: String(data.get("noReviewsText") || "No reviews").trim().slice(0, 60) || "No reviews",
+        reviewText: String(data.get("reviewText") || "{{ n }} review/reviews").trim().slice(0, 120) || "{{ n }} review/reviews",
+        showWhenNoReviews: ["on", "always"].includes(String(data.get("showWhenNoReviews"))),
+        starCount: [1, 2, 3, 4, 5].includes(Number(data.get("starCount"))) ? Number(data.get("starCount")) : 5,
+        customCss: String(data.get("customCss") || "").slice(0, 500).replace(/@import|url\s*\(|expression\s*\(|javascript\s*:/gi, ""),
       };
     } else if (key === "cards" || key === "videos") {
       const defaults = DEFAULT_APPEARANCES[key];
@@ -709,7 +728,9 @@ function SettingsContent({
     pricingPlanUrl,
     couponSettings,
     referralSettings,
+    aiSummaryConfigured,
     shop,
+    discountsUrl,
   } = data;
   const referralUrl =
     referralSettings.enabled && referralSettings.code
@@ -832,7 +853,7 @@ function SettingsContent({
                   <span aria-hidden="true">◇</span> Plan and pricing
                 </Link>
                 <Link to="/app/review-requests">
-                  <span aria-hidden="true">✉</span> Review request settings
+                  <span aria-hidden="true">✉</span> Automated review requests
                 </Link>
               </div>
               <div className="kr-settings-sidebar__group">
@@ -842,9 +863,6 @@ function SettingsContent({
                 </Link>
                 <Link to="/app/reviews">
                   <span aria-hidden="true">☷</span> Review management
-                </Link>
-                <Link to="/app/review-requests">
-                  <span aria-hidden="true">↗</span> Automated requests
                 </Link>
               </div>
               <div className="kr-settings-sidebar__help">
@@ -865,7 +883,17 @@ function SettingsContent({
                 Star rating badge are available.
               </s-paragraph>
               <div className="kr-widget-grid">
-                {WIDGET_TYPES.map(([id, label]) => {
+                {WIDGET_CARD_TYPES.map(([id, label]) => {
+                  if (id === "star-badge") {
+                    return (
+                      <Link key={id} to="/app/settings?panel=star-badge&edit=1" className="kr-widget-choice kr-widget-choice--available">
+                        <span className="kr-widget-choice__icon" aria-hidden="true">★</span>
+                        <strong>{label}</strong>
+                        <span>Customize product and collection ratings</span>
+                        <span className="kr-widget-choice__action">Configure →</span>
+                      </Link>
+                    );
+                  }
                   const paidCapable =
                     id === "product-faq" || id === "ai-review-summary";
                   const ready = true;
@@ -907,17 +935,6 @@ function SettingsContent({
                     </Link>
                   );
                 })}
-                <Link
-                  to="/app/settings?panel=star-badge&edit=1"
-                  className="kr-widget-choice kr-widget-choice--available"
-                >
-                  <span className="kr-widget-choice__icon" aria-hidden="true">
-                    ★
-                  </span>
-                  <strong>Star rating badge</strong>
-                  <span>Customize product and collection ratings</span>
-                  <span className="kr-widget-choice__action">Configure →</span>
-                </Link>
               </div>
             </s-section>
           ) : panel === "review-widget" && editing ? (
@@ -1081,7 +1098,7 @@ function SettingsContent({
                                 />
                               </label>
                               <label>
-                                Stars
+                                    {appearanceKey === "badge" ? "Star rating" : "Stars"}
                                 <input
                                   type="color"
                                   name="starColor"
@@ -1177,7 +1194,14 @@ function SettingsContent({
                                 <s-button type="submit" variant="primary">
                                   Save and apply theme
                                 </s-button>
-                                {/* <button className="kr-editor-exit" type="submit" name="exit" value="1">Save and exit</button> */}
+                                <button
+                                  className="kr-editor-exit"
+                                  type="submit"
+                                  name="exit"
+                                  value="1"
+                                >
+                                  Save and exit
+                                </button>
                               </s-stack>
                             </div>
                           </div>
@@ -1380,6 +1404,15 @@ function SettingsContent({
                       Adjust the appearance, preview your changes, then save to
                       apply them to your storefront widgets.
                     </s-paragraph>
+                    {panel === "ai-review-summary" && (
+                      <s-banner
+                        tone={aiSummaryConfigured ? "info" : "warning"}
+                      >
+                        {aiSummaryConfigured
+                          ? "An OpenAI API key is configured on the server for AI summaries."
+                          : "OPENAI_API_KEY is not configured. The widget will show a basic rating summary until the key is added to the server environment."}
+                      </s-banner>
+                    )}
                     {saved && (
                       <s-banner tone="success">
                         Changes saved and applied to your storefront.
@@ -1430,14 +1463,19 @@ function SettingsContent({
                                   />
                                 </label>
                               )}
-                              <fieldset className="kr-editor-palette">
+                              <fieldset
+                                className={`kr-editor-palette${appearanceKey === "badge" ? " kr-editor-palette--badge" : ""}`}
+                              >
                                 <legend>Colour palette</legend>
                                 <label>
-                                  Stars
+                                  <span>
+                                    {appearanceKey === "badge" ? "Star rating" : "Stars"}
+                                  </span>
                                   <input
                                     type="color"
                                     name="starColor"
                                     value={String(appearanceValues.starColor)}
+                                    disabled={appearanceKey === "badge" && Boolean(appearanceValues.usePrimaryStarColor)}
                                     onChange={(event) =>
                                       updateAppearance(
                                         "starColor",
@@ -1447,9 +1485,14 @@ function SettingsContent({
                                       )
                                     }
                                   />
+                                  {appearanceKey === "badge" && (
+                                    <small>
+                                      Use the primary star color by default, or turn that option off to choose a badge color.
+                                    </small>
+                                  )}
                                 </label>
                                 <label>
-                                  Text
+                                  <span>Text</span>
                                   <input
                                     type="color"
                                     name="textColor"
@@ -1506,6 +1549,47 @@ function SettingsContent({
                               </fieldset>
                               {appearanceKey === "badge" && (
                                 <>
+                                  <label className="kr-check-control">
+                                    <input type="checkbox" name="usePrimaryStarColor" checked={Boolean(appearanceValues.usePrimaryStarColor)} onChange={(event) => updateAppearance("usePrimaryStarColor", (event.currentTarget as HTMLInputElement).checked)} />
+                                    Use the primary star color from General Settings
+                                  </label>
+                                  <label className="kr-check-control">
+                                    <input type="checkbox" name="productEnabled" checked={Boolean(appearanceValues.productEnabled)} onChange={(event) => updateAppearance("productEnabled", (event.currentTarget as HTMLInputElement).checked)} />
+                                    Add the Star Rating Badge on product pages
+                                  </label>
+                                  <label className="kr-check-control">
+                                    <input type="checkbox" name="collectionEnabled" checked={Boolean(appearanceValues.collectionEnabled)} onChange={(event) => updateAppearance("collectionEnabled", (event.currentTarget as HTMLInputElement).checked)} />
+                                    Add the Star Rating Badge on collection pages
+                                  </label>
+                                  <label>
+                                    Text display
+                                    <select name="textDisplay" value={String(appearanceValues.textDisplay)} onChange={(event) => updateAppearance("textDisplay", (event.currentTarget as HTMLSelectElement).value)}>
+                                      <option value="stars-only">Show stars only</option>
+                                      <option value="stars-and-text">Show text and stars</option>
+                                    </select>
+                                  </label>
+                                  <label>
+                                    No reviews text
+                                    <input name="noReviewsText" maxLength={60} value={String(appearanceValues.noReviewsText)} onChange={(event) => updateAppearance("noReviewsText", (event.currentTarget as HTMLInputElement).value)} />
+                                  </label>
+                                  <label>
+                                    Star rating text
+                                    <input name="reviewText" maxLength={120} value={String(appearanceValues.reviewText)} onChange={(event) => updateAppearance("reviewText", (event.currentTarget as HTMLInputElement).value)} />
+                                    <small>Use {"{{ n }}"} for the count, for example “{"{{ n }}"} review/reviews”.</small>
+                                  </label>
+                                  <label>
+                                    Display options
+                                    <select name="showWhenNoReviews" value={appearanceValues.showWhenNoReviews ? "always" : "with-reviews"} onChange={(event) => updateAppearance("showWhenNoReviews", (event.currentTarget as HTMLSelectElement).value === "always")}>
+                                      <option value="always">Always show the widget</option>
+                                      <option value="with-reviews">Hide the widget if the product has no reviews</option>
+                                    </select>
+                                  </label>
+                                  <label>
+                                    Number of stars
+                                    <select name="starCount" value={String(appearanceValues.starCount)} onChange={(event) => updateAppearance("starCount", (event.currentTarget as HTMLSelectElement).value)}>
+                                      {[1, 2, 3, 4, 5].map((count) => <option key={count} value={count}>{count}{count === 5 ? " (Default)" : ""}</option>)}
+                                    </select>
+                                  </label>
                                   <label>
                                     Text size
                                     <select
@@ -1529,23 +1613,10 @@ function SettingsContent({
                                       )}
                                     </select>
                                   </label>
-                                  <label className="kr-check-control">
-                                    <input
-                                      type="checkbox"
-                                      name="showCount"
-                                      checked={Boolean(
-                                        appearanceValues.showCount,
-                                      )}
-                                      onChange={(event) =>
-                                        updateAppearance(
-                                          "showCount",
-                                          (
-                                            event.currentTarget as HTMLInputElement
-                                          ).checked,
-                                        )
-                                      }
-                                    />
-                                    Show review count
+                                  <label>
+                                    Custom CSS
+                                    <textarea name="customCss" maxLength={500} rows={5} value={String(appearanceValues.customCss || "")} onChange={(event) => updateAppearance("customCss", (event.currentTarget as HTMLTextAreaElement).value)} placeholder=".kr-rating-badge { gap: 8px; }" />
+                                    <small>{String(appearanceValues.customCss || "").length} / 500 · Styles are scoped to the star badge.</small>
                                   </label>
                                 </>
                               )}
@@ -1794,6 +1865,9 @@ function SettingsContent({
                               Enable collection badges
                             </s-button>
                           )}
+                          {panel === "star-badge" && themeEditorUrls.badge && (
+                            <p><a href={themeEditorUrls.badge} target="_top">Learn how to install manually ↗</a></p>
+                          )}
                           {panel === "cards-carousel" &&
                             themeEditorUrls.cards && (
                               <s-button
@@ -1910,17 +1984,12 @@ function SettingsContent({
                                 >
                                   <span
                                     style={{
-                                      color: String(appearanceValues.starColor),
+                                      color: Boolean(appearanceValues.usePrimaryStarColor) ? settings.starColor : String(appearanceValues.starColor),
                                     }}
                                   >
-                                    ★★★★★
+                                    {"★".repeat(Math.round(4.8 * Number(appearanceValues.starCount || 5) / 5))}{"☆".repeat(Number(appearanceValues.starCount || 5) - Math.round(4.8 * Number(appearanceValues.starCount || 5) / 5))}
                                   </span>
-                                  <span>
-                                    4.8 out of 5
-                                    {appearanceValues.showCount
-                                      ? " · 24 reviews"
-                                      : ""}
-                                  </span>
+                                  {appearanceValues.textDisplay !== "stars-only" && <span>{Number(appearanceValues.starCount || 5) === 5 ? "4.8 out of 5" : "4.8 rating"} · {String(appearanceValues.reviewText || "{{ n }} review/reviews").replace("{{ n }}", "24").replace("review/reviews", "reviews")}</span>}
                                 </div>
                               </div>
                             </div>
@@ -2501,7 +2570,7 @@ function SettingsContent({
                   <li>Shoppers see it in the review confirmation.</li>
                 </ol>
                 <a
-                  href="https://admin.shopify.com/store"
+                  href={discountsUrl}
                   target="_blank"
                   rel="noreferrer"
                 >

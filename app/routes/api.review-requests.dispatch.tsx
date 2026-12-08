@@ -35,32 +35,55 @@ async function dispatchReviewRequests(request: Request) {
   }
 
   const now = new Date();
-  const due = await db.reviewRequest.findMany({
-    where: { status: "QUEUED", scheduledAt: { lte: now }, productHandle: { not: null } },
-    orderBy: { scheduledAt: "asc" },
-    take: MAX_BATCH_SIZE,
+  const enabledShops = await db.reviewRequestSettings.findMany({
+    where: { enabled: true },
+    select: { shop: true },
   });
+  const due = enabledShops.length
+    ? await db.reviewRequest.findMany({
+        where: {
+          shop: { in: enabledShops.map((settings) => settings.shop) },
+          status: "QUEUED",
+          scheduledAt: { lte: now },
+          productHandle: { not: null },
+        },
+        orderBy: { scheduledAt: "asc" },
+        take: MAX_BATCH_SIZE,
+      })
+    : [];
   let sent = 0;
   let failed = 0;
 
   for (const item of due) {
-    const productUrl = `https://${item.shop}/products/${encodeURIComponent(item.productHandle!)}`;
+    const productUrl = `https://${item.shop}/products/${encodeURIComponent(item.productHandle!)}?kr_review=1`;
     const safeName = escapeHtml(item.customerName || "there");
     const safeProduct = escapeHtml(item.productTitle);
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": `review-request-${item.id}`,
-      },
-      body: JSON.stringify({
-        from,
-        to: [item.customerEmail],
-        subject: `How are you enjoying ${item.productTitle}?`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#202223;line-height:1.6"><p>Hi ${safeName},</p><h1 style="font-size:24px">How was your purchase?</h1><p>We hope you’re enjoying <strong>${safeProduct}</strong>. Would you take a moment to share your rating and review?</p><p style="margin:28px 0"><a href="${productUrl}" style="background:#008060;color:#fff;text-decoration:none;padding:13px 22px;border-radius:6px;display:inline-block">Rate and review</a></p><p>Thanks for shopping with us.</p></div>`,
-      }),
-    });
+    let response: Response;
+    try {
+      response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `review-request-${item.id}`,
+        },
+        body: JSON.stringify({
+          from,
+          to: [item.customerEmail],
+          subject: `How are you enjoying ${item.productTitle}?`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#202223;line-height:1.6"><p>Hi ${safeName},</p><h1 style="font-size:24px">How was your purchase?</h1><p>We hope you’re enjoying <strong>${safeProduct}</strong>. Would you take a moment to share your rating and review?</p><p style="margin:28px 0"><a href="${productUrl}" style="background:#008060;color:#fff;text-decoration:none;padding:13px 22px;border-radius:6px;display:inline-block">Rate and review</a></p><p>Thanks for shopping with us.</p></div>`,
+        }),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Network error.";
+      await db.reviewRequest.update({
+        where: { id: item.id },
+        data: { status: "FAILED", lastError: message.slice(0, 500) },
+      });
+      console.error("Resend delivery failed before returning a response.", error);
+      failed++;
+      continue;
+    }
 
     if (response.ok) {
       await db.reviewRequest.update({

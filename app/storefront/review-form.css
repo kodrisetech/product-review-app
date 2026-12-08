@@ -1,37 +1,229 @@
-.kr-review-form { width: min(600px, calc(100% - 32px)); max-width: 600px; max-height: min(88vh, 850px); overflow-y: auto; margin: auto; padding: 32px; box-sizing: border-box; border: 1px solid #e1e3e5; border-radius: 16px; background: var(--kr-card-color, #fff); color: var(--kr-text-color, #202223); box-shadow: 0 20px 70px rgb(0 0 0 / 28%); }
-  .kr-review-form::backdrop { background: rgb(22 29 35 / 58%); backdrop-filter: blur(2px); }
-  .kr-review-form .kr-review-form__close { position: sticky; top: 0; float: right; margin: -12px -12px 0 0; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #f1f2f3; color: #202223; font-size: 24px; cursor: pointer; }
-  .kr-review-form .kr-review-form__message { padding: 12px 14px; border-radius: 8px; color: #202223; }
-  .kr-review-form .kr-review-form__message.is-success { padding: 18px; border: 1px solid #aee9d1; background: #e3f8ef; color: #005c3b; font-size: 1.05rem; font-weight: 700; }
-  .kr-review-form ::selection { background: #b8e7d7; color: #123b2b; }
-  .kr-review-form h2 { margin: 0 0 6px; font-size: clamp(1.4rem, 3vw, 1.8rem); line-height: 1.25; }
-  .kr-review-form .kr-review-form__intro { margin: 0; color: #5c5f62; }
-  .kr-review-form .kr-review-form__product { margin: 0; font-weight: 600; }
-  .kr-review-form .kr-review-form__form { display: grid; gap: 14px; margin-top: 8px; }
-  .kr-review-form .kr-review-form__step { display: grid; gap: 10px; }
-  .kr-review-form [hidden] { display: none !important; }
-  .kr-review-form .kr-review-form__controls { display: flex; gap: 10px; }
-  .kr-review-form .kr-review-form__controls button { padding: 12px 20px; border: 1px solid #c9cccf; border-radius: 8px; cursor: pointer; font: inherit; font-weight: 600; }
-  .kr-review-form .kr-review-form__next, .kr-review-form .kr-review-form__submit { background: var(--kr-accent-color, #008060); color: white; border-color: var(--kr-accent-color, #008060) !important; }
-  .kr-review-form .kr-review-form__anonymous { display: flex; gap: 8px; align-items: center; }
-  .kr-review-form .kr-review-form__previews { display: flex; gap: 8px; flex-wrap: wrap; }
-  .kr-review-form .kr-review-form__previews img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
-  .kr-review-form .kr-review-form__previews video { width: 180px; max-height: 120px; border-radius: 8px; background: #111; }
-  .kr-review-form .kr-review-form__form > label,
-  .kr-review-form .kr-review-form__rating legend { font-weight: 600; }
-  .kr-review-form input:not([type="radio"]),
-  .kr-review-form textarea { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #c9cccf; border-radius: 8px; font: inherit; }
-  .kr-review-form textarea { resize: vertical; }
-  .kr-review-form input:not([type="radio"]):focus-visible,
-  .kr-review-form textarea:focus-visible { outline: 2px solid #008060; outline-offset: 2px; border-color: #008060; }
-  .kr-review-form .kr-review-form__rating { border: 0; padding: 0; margin: 0; }
-  .kr-review-form .kr-review-form__stars { display: flex; justify-content: flex-start; width: max-content; }
-  .kr-review-form .kr-review-form__radio { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-  .kr-review-form .kr-review-form__star { color: #8c9196; cursor: pointer; font-size: 2.4rem; line-height: 1.2; padding: 0 3px; transition: color 120ms ease, transform 120ms ease; }
-  .kr-review-form .kr-review-form__star.is-active,
-  .kr-review-form .kr-review-form__star:hover { color: var(--kr-star-color, #e6a700); }
-  .kr-review-form .kr-review-form__radio:focus-visible + .kr-review-form__star { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 3px; }
-  .kr-review-form .kr-review-form__star:hover { transform: scale(1.08); }
-  .kr-review-form .kr-review-form__rating-help { margin: 4px 0 0; color: #5c5f62; }
-  .kr-review-form .kr-review-form__submit { padding: 12px 20px; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-weight: 600; background: #008060; color: white; }
-  .kr-review-form .kr-review-form__submit:disabled { opacity: .65; cursor: wait; }
+.kr-review-form {
+  width: min(600px, calc(100% - 32px));
+  max-width: 600px;
+  max-height: min(88vh, 850px);
+  overflow-y: auto;
+  margin: auto;
+  padding: 32px;
+  box-sizing: border-box;
+  border: 1px solid #e1e3e5;
+  border-radius: 16px;
+  background: var(--kr-card-color, #fff);
+  color: var(--kr-text-color, #202223);
+  box-shadow: 0 20px 70px rgb(0 0 0 / 28%);
+}
+.kr-review-form::backdrop {
+  background: rgb(22 29 35 / 58%);
+  backdrop-filter: blur(2px);
+}
+.kr-review-form .kr-review-form__close {
+  position: sticky;
+  top: 0;
+  float: right;
+  margin: -12px -12px 0 0;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f2f3;
+  color: #202223;
+  font-size: 24px;
+  cursor: pointer;
+}
+.kr-review-form .kr-review-form__message {
+  padding: 12px 14px;
+  border-radius: 8px;
+  color: #202223;
+}
+.kr-review-form .kr-review-form__message.is-success {
+  padding: 18px;
+  border: 1px solid #aee9d1;
+  background: #e3f8ef;
+  color: #005c3b;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.kr-review-form ::selection {
+  background: #b8e7d7;
+  color: #123b2b;
+}
+.kr-review-form h2 {
+  margin: 0 0 6px;
+  font-size: clamp(1.4rem, 3vw, 1.8rem);
+  line-height: 1.25;
+}
+.kr-review-form .kr-review-form__intro {
+  margin: 0;
+  color: #5c5f62;
+}
+.kr-review-form .kr-review-form__product {
+  margin: 0;
+  font-weight: 600;
+}
+.kr-review-form .kr-review-form__form {
+  display: grid;
+  gap: 14px;
+  margin-top: 8px;
+}
+.kr-review-form
+  .kr-review-form__form.is-submitted
+  > :not(.kr-review-form__message) {
+  display: none !important;
+}
+.kr-review-form .kr-review-form__step {
+  display: grid;
+  gap: 10px;
+}
+.kr-review-form [hidden] {
+  display: none !important;
+}
+.kr-review-form .kr-review-form__controls {
+  display: flex;
+  gap: 10px;
+}
+.kr-review-form .kr-review-form__controls button {
+  padding: 12px 20px;
+  border: 1px solid #c9cccf;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+.kr-review-form .kr-review-form__next,
+.kr-review-form .kr-review-form__submit {
+  background: var(--kr-accent-color, #008060);
+  color: white;
+  border-color: var(--kr-accent-color, #008060) !important;
+}
+.kr-review-form .kr-review-form__anonymous {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.kr-review-form .kr-review-form__anonymous input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--kr-accent-color, #008060);
+}
+.kr-review-form .kr-review-form__previews {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kr-review-form .kr-review-form__previews img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.kr-review-form .kr-review-form__previews video {
+  width: 180px;
+  max-height: 120px;
+  border-radius: 8px;
+  background: #111;
+}
+.kr-review-form .kr-review-form__form > label,
+.kr-review-form .kr-review-form__rating legend {
+  font-weight: 600;
+}
+.kr-review-form input:not([type="radio"]):not([type="checkbox"]),
+.kr-review-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #c9cccf;
+  border-radius: 8px;
+  font: inherit;
+}
+.kr-review-form textarea {
+  resize: vertical;
+}
+.kr-review-form input:not([type="radio"]):not([type="checkbox"]):focus-visible,
+.kr-review-form textarea:focus-visible {
+  outline: 2px solid #008060;
+  outline-offset: 2px;
+  border-color: #008060;
+}
+.kr-review-form .kr-review-form__rating {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.kr-review-form .kr-review-form__stars {
+  display: flex;
+  justify-content: flex-start;
+  width: max-content;
+}
+.kr-review-form .kr-review-form__radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.kr-review-form .kr-review-form__star {
+  color: #8c9196;
+  cursor: pointer;
+  font-size: 2.4rem;
+  line-height: 1.2;
+  padding: 0 3px;
+  transition:
+    color 120ms ease,
+    transform 120ms ease;
+}
+.kr-review-form .kr-review-form__star.is-active,
+.kr-review-form .kr-review-form__star:hover {
+  color: var(--kr-star-color, #e6a700);
+}
+.kr-review-form .kr-review-form__radio:focus-visible + .kr-review-form__star {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.kr-review-form .kr-review-form__star:hover {
+  transform: scale(1.08);
+}
+.kr-review-form .kr-review-form__rating-help {
+  margin: 4px 0 0;
+  color: #5c5f62;
+}
+.kr-review-form .kr-review-form__submit {
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  background: #008060;
+  color: white;
+}
+.kr-review-form .kr-review-form__submit:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.kr-review-form__reward {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #a7d9c8;
+  border-radius: 10px;
+  background: #eef8f3;
+  color: #164d3b;
+  font-weight: 600;
+}
+
+.kr-review-form__reward strong {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px dashed #008060;
+  border-radius: 6px;
+  background: #fff;
+  letter-spacing: 0.05em;
+}
