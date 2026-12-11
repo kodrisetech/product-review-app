@@ -332,11 +332,11 @@ export default function ReviewRequestsPage() {
               {statusBadge(readiness.cronSecretConfigured, "Secret configured")}
             </s-stack>
             <s-text>
-              This app includes a daily Vercel Cron schedule at midnight UTC
-              (about 5:30 a.m. India time). Set CRON_SECRET
+              This app includes a daily Vercel Cron schedule at 3:00 UTC
+              (about 8:30 a.m. India time). Hobby timing can vary by up to
+              about 59 minutes. Set CRON_SECRET
               in Vercel production and redeploy; Vercel sends it as the bearer
-              token when it calls /api/review-requests/dispatch. Hobby runs
-              have hourly precision, so delivery may be about an hour later.
+              token when it calls /api/review-requests/dispatch.
               Each run sends up to 25 due requests.
             </s-text>
           </s-box>
