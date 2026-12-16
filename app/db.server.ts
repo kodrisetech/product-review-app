@@ -5,6 +5,8 @@ declare global {
   var prismaGlobal: PrismaClient;
 }
 
+
+
 if (process.env.NODE_ENV !== "production") {
   // Vite can preserve globalThis across hot reloads. If the Prisma schema
   // gained a model, replace a client created from the previous generated
