@@ -182,6 +182,31 @@ if (!root || root.dataset.initialized === 'true') return;
           article.append(meta);
           list.append(article);
         });
+        const layoutName = String(widgetSettings.layout || 'STANDARD').toUpperCase();
+        if (layoutName !== 'CAROUSEL' && list.children.length > 0) {
+          const configuredColumns = layoutName === 'CARD'
+            ? Number(result.widgetAppearances?.reviewGrid?.columns) || 3
+            : 1;
+          let visibleRows = 2;
+          const cards = [...list.children];
+          const loadMore = makeElement('button', 'kr-reviews__load-more', 'Load more');
+          loadMore.type = 'button';
+          const showRows = () => {
+            const columns = window.matchMedia('(max-width: 760px)').matches ? 1 : configuredColumns;
+            const visibleCount = visibleRows * columns;
+            cards.forEach((card, index) => {
+              card.hidden = index >= visibleCount;
+            });
+            loadMore.hidden = visibleCount >= cards.length;
+          };
+          loadMore.addEventListener('click', () => {
+            visibleRows += 1;
+            showRows();
+          });
+          list.after(loadMore);
+          showRows();
+          window.addEventListener('resize', showRows);
+        }
         if (String(widgetSettings.layout).toUpperCase() === 'CAROUSEL' && list.children.length > 1) {
           const controls = root.querySelector('.kr-reviews__carousel-controls');
           const navigation = result.widgetAppearances?.reviewCarousel?.navigation === 'dots' ? 'dots' : 'arrows';
@@ -190,7 +215,7 @@ if (!root || root.dataset.initialized === 'true') return;
           if (navigation === 'dots') {
             const dots = cards.map((card, index) => {
               const dot = makeElement('button'); dot.type = 'button'; dot.dataset.dot = 'true'; dot.setAttribute('aria-label', `Go to review ${index + 1}`); dot.setAttribute('aria-current', index === 0 ? 'true' : 'false');
-              dot.addEventListener('click', () => card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' })); controls.append(dot); return dot;
+              dot.addEventListener('click', () => { const left = card.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft; list.scrollTo({ left, behavior: 'smooth' }); }); controls.append(dot); return dot;
             });
             list.addEventListener('scroll', () => { const nearest = cards.reduce((best, card, index) => Math.abs(card.offsetLeft - list.scrollLeft) < Math.abs(cards[best].offsetLeft - list.scrollLeft) ? index : best, 0); dots.forEach((dot, index) => dot.setAttribute('aria-current', index === nearest ? 'true' : 'false')); }, { passive: true });
           } else {

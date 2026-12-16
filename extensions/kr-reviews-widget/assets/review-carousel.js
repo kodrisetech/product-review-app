@@ -21,7 +21,14 @@
         root.style.setProperty('--kr-review-text-colour', appearance.textColor || settings.textColor || '#202223');
         root.style.setProperty('--kr-review-card-colour', appearance.cardColor || settings.cardColor || '#fff');
         const columns = [2,3,4].includes(Number(appearance.columns)) ? Number(appearance.columns) : 3;
-        root.style.setProperty('--kr-review-card-width', `calc((100% - ${(columns - 1) * 16}px) / ${columns})`);
+        const sizeCards = () => {
+          const width = root.clientWidth;
+          if (!width) return;
+          const mobile = width <= 760;
+          const card = mobile ? Math.round(width * 0.86) : Math.max(180, Math.floor((width - 16 * (columns - 1)) / columns));
+          root.style.setProperty('--kr-review-card-width', `${card}px`);
+        };
+        window.addEventListener('resize', sizeCards);
         root.style.setProperty('--kr-review-accent-colour', appearance.accentColor || '#008060');
         root.style.setProperty('--kr-review-grid-columns', String(appearance.columns || 3));
         root.style.setProperty('--kr-review-grid-rows', String(appearance.rows || 4));
@@ -69,7 +76,7 @@
             const nav = root.querySelector('.kr-review-carousel__navigation');
             const cards = [...track.children]; nav.replaceChildren();
             if (navigation === 'dots') {
-              const dots = cards.map((card, i) => { const dot = document.createElement('button'); dot.type = 'button'; dot.setAttribute('aria-label', `Go to review ${i + 1}`); dot.setAttribute('aria-current', i === 0 ? 'true' : 'false'); dot.addEventListener('click', () => card.scrollIntoView({ behavior:'smooth', block:'nearest', inline:'start' })); nav.append(dot); return dot; });
+              const dots = cards.map((card, i) => { const dot = document.createElement('button'); dot.type = 'button'; dot.setAttribute('aria-label', `Go to review ${i + 1}`); dot.setAttribute('aria-current', i === 0 ? 'true' : 'false'); dot.addEventListener('click', () => { const left = card.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft; track.scrollTo({ left, behavior:'smooth' }); }); nav.append(dot); return dot; });
               track.addEventListener('scroll', () => { const nearest = cards.reduce((best, card, i) => Math.abs(card.offsetLeft-track.scrollLeft) < Math.abs(cards[best].offsetLeft-track.scrollLeft) ? i : best, 0); dots.forEach((dot,i) => dot.setAttribute('aria-current', i === nearest ? 'true' : 'false')); }, { passive:true });
             } else {
               [[-1,'Previous reviews','←'],[1,'Next reviews','→']].forEach(([direction,label,glyph]) => { const button = document.createElement('button'); button.type='button'; button.textContent=glyph; button.setAttribute('aria-label',label); button.style.cssText='width:40px;height:40px;border:1px solid var(--kr-review-accent-colour,#008060);border-radius:50%;background:transparent;color:var(--kr-review-accent-colour,#008060);font:inherit;cursor:pointer'; button.addEventListener('click', () => { const gap = parseFloat(getComputedStyle(track).columnGap)||0; track.scrollBy({ left:Number(direction)*(cards[0].getBoundingClientRect().width+gap), behavior:'smooth' }); }); nav.append(button); });
@@ -86,6 +93,7 @@
           render();
         }
         root.hidden = false;
+        requestAnimationFrame(sizeCards);
       })
       .catch((error) => { console.error('Unable to load carousel reviews.', error); root.remove(); });
     });

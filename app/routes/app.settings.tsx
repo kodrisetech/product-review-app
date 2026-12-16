@@ -16,6 +16,27 @@ import {
   saveRewardSettings,
 } from "../shopper-rewards.server";
 
+function scrollPreviewTrack(
+  event: { currentTarget: HTMLButtonElement },
+  direction: number,
+) {
+  const root = event.currentTarget.closest(
+    ".kr-carousel-preview, .kr-widget-preview",
+  );
+  const track = root?.querySelector<HTMLElement>(
+    ".kr-carousel-preview__track, .kr-widget-preview__cards",
+  );
+  const card = track?.querySelector<HTMLElement>("article");
+  if (!track || !card) return;
+  const styles = getComputedStyle(track);
+  const gap =
+    Number.parseFloat(styles.columnGap) || Number.parseFloat(styles.gap) || 0;
+  track.scrollBy({
+    left: direction * (card.getBoundingClientRect().width + gap),
+    behavior: "smooth",
+  });
+}
+
 const IMPORT_LIMIT = 500;
 const DEFAULT_WIDGET_SETTINGS = {
   layout: "STANDARD",
@@ -1266,6 +1287,29 @@ function SettingsContent({
                   <s-grid-item>
                     <s-section heading="Live preview">
                       <div
+                        className="kr-preview-toolbar"
+                        role="group"
+                        aria-label="Preview size"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={previewMode === "desktop"}
+                          onClick={() => setPreviewMode("desktop")}
+                        >
+                          Desktop
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={previewMode === "mobile"}
+                          onClick={() => setPreviewMode("mobile")}
+                        >
+                          Mobile
+                        </button>
+                      </div>
+                      <div
+                        className={`kr-preview-viewport${previewMode === "mobile" ? " kr-preview-viewport--mobile" : ""}`}
+                      >
+                      <div
                         className={`kr-widget-preview kr-widget-preview--${editingLayout}`}
                         style={{
                           color: draft.textColor,
@@ -1387,10 +1431,15 @@ function SettingsContent({
                                 <button
                                   type="button"
                                   aria-label="Previous reviews"
+                                  onClick={(event) => scrollPreviewTrack(event, -1)}
                                 >
                                   ←
                                 </button>
-                                <button type="button" aria-label="Next reviews">
+                                <button
+                                  type="button"
+                                  aria-label="Next reviews"
+                                  onClick={(event) => scrollPreviewTrack(event, 1)}
+                                >
                                   →
                                 </button>
                               </>
@@ -1406,6 +1455,7 @@ function SettingsContent({
                         >
                           Write a review
                         </button>
+                      </div>
                       </div>
                     </s-section>
                   </s-grid-item>
@@ -2084,12 +2134,18 @@ function SettingsContent({
                                     <button
                                       type="button"
                                       aria-label="Previous reviews"
+                                      onClick={(event) =>
+                                        scrollPreviewTrack(event, -1)
+                                      }
                                     >
                                       ←
                                     </button>
                                     <button
                                       type="button"
                                       aria-label="Next reviews"
+                                      onClick={(event) =>
+                                        scrollPreviewTrack(event, 1)
+                                      }
                                     >
                                       →
                                     </button>

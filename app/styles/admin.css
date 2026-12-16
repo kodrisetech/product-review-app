@@ -2,12 +2,16 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  width: 100%;
   min-height: 170px;
   padding: 18px;
   border: 1px solid #dfe3e8;
   border-radius: 12px;
   color: inherit;
+  font: inherit;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
   background: #fff;
   transition:
     border-color 0.15s,
@@ -116,6 +120,13 @@ button.kr-widget-choice {
 }
 .kr-admin-main .kr-customize-editor-grid {
   margin-block-start: 24px;
+  min-width: 0;
+  max-width: 100%;
+}
+.kr-customize-editor-grid s-grid,
+.kr-customize-editor-grid s-grid-item {
+  min-width: 0;
+  max-width: 100%;
 }
 .kr-admin-main .kr-editor-actions {
   /* margin-block: 10px 18px;
@@ -282,6 +293,8 @@ button.kr-widget-choice {
 }
 .kr-carousel-preview {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 420px;
   box-sizing: border-box;
   padding: clamp(20px, 4vw, 48px);
@@ -297,24 +310,42 @@ button.kr-widget-choice {
   opacity: 0.7;
 }
 .kr-carousel-preview__track {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(
-    min(280px, 80vw),
-    var(--kr-preview-card-width, 360px)
-  );
+  display: flex;
+  flex-wrap: nowrap;
   gap: 16px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   padding: 4px 2px 16px;
   scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
 }
 .kr-carousel-preview__track article {
+  flex: 0 0 var(--kr-preview-card-width, 280px);
+  width: var(--kr-preview-card-width, 280px);
+  min-width: var(--kr-preview-card-width, 280px);
+  max-width: none;
+  box-sizing: border-box;
   min-height: 200px;
   padding: 20px;
   border: 1px solid #e1e3e5;
   border-radius: 14px;
   scroll-snap-align: start;
   box-shadow: 0 8px 24px #20222310;
+}
+.kr-preview-viewport--mobile .kr-carousel-preview {
+  padding: 16px;
+}
+.kr-preview-viewport--mobile .kr-carousel-preview__track article {
+  flex: 0 0 86%;
+  width: 86%;
+  min-width: 86%;
+  max-width: none;
 }
 .kr-carousel-preview__track small,
 .kr-testimonial-preview small {
@@ -528,7 +559,10 @@ button.kr-widget-choice {
 }
 .kr-preview-viewport {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   margin-inline: auto;
+  overflow: hidden;
   transition: max-width 0.2s ease;
 }
 .kr-preview-viewport--mobile {
@@ -540,10 +574,13 @@ button.kr-widget-choice {
   box-shadow: 0 8px 30px #20222312;
 }
 .kr-widget-preview {
+  min-width: 0;
+  max-width: 100%;
   padding: clamp(16px, 3vw, 32px);
   border: 1px solid #dfe3e8;
   border-radius: 14px;
   background: #fff;
+  overflow: hidden;
 }
 .kr-widget-preview h2 {
   margin: 0 0 6px;
@@ -624,12 +661,32 @@ button.kr-widget-choice {
 }
 .kr-widget-preview--carousel .kr-widget-preview__cards {
   display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
 }
 .kr-widget-preview--carousel article {
-  flex: 0 0 min(300px, 85%);
+  flex: 0 0 280px;
+  width: 280px;
+  min-width: 280px;
+  max-width: none;
+  box-sizing: border-box;
   scroll-snap-align: start;
+}
+.kr-preview-viewport--mobile .kr-widget-preview--carousel article {
+  flex: 0 0 86%;
+  width: 86%;
+  min-width: 86%;
+  max-width: none;
 }
 .kr-preview-carousel-controls {
   display: flex;
