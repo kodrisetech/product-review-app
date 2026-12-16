@@ -24,10 +24,9 @@ export async function getReviewRequestReadiness() {
     fulfillmentWebhookEnabled,
     resendApiKeyConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
     senderAddressConfigured: Boolean(process.env.REVIEW_REQUEST_FROM_EMAIL?.trim()),
-    cronSecretConfigured: Boolean(
-      process.env.CRON_SECRET?.trim() ||
-        process.env.REVIEW_REQUEST_CRON_SECRET?.trim(),
-    ),
+    // Vercel Cron only sends CRON_SECRET as its Authorization bearer token.
+    // The alternate variable is reserved for manual scheduler callers.
+    cronSecretConfigured: Boolean(process.env.CRON_SECRET?.trim()),
     defaultDelayMinutes,
   };
 }
