@@ -39,10 +39,6 @@
     display: grid;
     gap: 16px;
     grid-template-columns: minmax(0, 1fr);
-    max-height: var(--kr-review-max-height, 800px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .kr-reviews .kr-review {
@@ -55,15 +51,25 @@
   }
   .kr-reviews.kr-reviews--minimal .kr-review { border-color: transparent; border-bottom: 1px solid rgba(0, 0, 0, .12); border-radius: 0; padding-inline: 0; background: transparent; }
   .kr-reviews.kr-reviews--card .kr-review { box-shadow: 0 8px 24px rgb(0 0 0 / 8%); }
-  .kr-reviews.kr-reviews--card .kr-reviews__list { grid-template-columns: repeat(var(--kr-review-grid-columns, 3), minmax(0, 1fr)); align-items: start; max-height: calc(var(--kr-review-grid-rows, 2) * 280px); overflow-y: auto; }
-  .kr-reviews.kr-reviews--carousel .kr-reviews__list { grid-auto-flow: column; grid-auto-columns: minmax(min(340px, 85vw), 1fr); grid-template-columns: none; overflow-x: auto; padding: 4px 2px 16px; scroll-snap-type: x mandatory; }
+  .kr-reviews.kr-reviews--card .kr-reviews__list { grid-template-columns: repeat(var(--kr-review-grid-columns, 3), minmax(0, 1fr)); align-items: start; }
+  .kr-reviews .kr-reviews__load-more { display: block; margin: 20px auto 0; padding: 11px 22px; border: 1px solid var(--kr-review-accent-colour, #008060); border-radius: 8px; background: #fff; color: var(--kr-review-accent-colour, #008060); font: inherit; font-weight: 650; cursor: pointer; }
+  .kr-reviews .kr-reviews__load-more[hidden] { display: none; }
+  .kr-reviews.kr-reviews--carousel { container-type: inline-size; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
+  .kr-reviews.kr-reviews--carousel .kr-reviews__list { display: flex; flex-wrap: nowrap; gap: 16px; width: 100%; min-width: 0; max-width: 100%; max-height: none; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; padding: 4px 2px 16px; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-gutter: auto; scrollbar-width: thin; }
+  .kr-reviews.kr-reviews--carousel .kr-review { flex: 0 0 min(340px, 100cqi); width: min(340px, 100cqi); min-width: min(340px, 100cqi); max-width: none; box-sizing: border-box; }
   .kr-reviews .kr-reviews__carousel-controls { display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px; }
   .kr-reviews .kr-reviews__carousel-controls[hidden] { display:none; }
   .kr-reviews .kr-reviews__carousel-controls button { display:grid; place-items:center; min-width:36px; height:36px; padding:0 10px; border:1px solid var(--kr-review-accent-colour,#008060); border-radius:999px; background:transparent; color:var(--kr-review-accent-colour,#008060); font:inherit; cursor:pointer; }
   .kr-reviews .kr-reviews__carousel-controls button[data-dot] { min-width:9px; width:9px; height:9px; padding:0; border:0; background:#c7ceca; }
   .kr-reviews .kr-reviews__carousel-controls button[data-dot][aria-current="true"] { background:var(--kr-review-accent-colour,#008060); transform:scale(1.2); }
 
-  @media(max-width:760px) { .kr-reviews.kr-reviews--card .kr-reviews__list { grid-template-columns: minmax(0, 1fr); } }
+  @container (max-width: 760px) {
+    .kr-reviews.kr-reviews--carousel .kr-review { flex: 0 0 86cqi; width: 86cqi; min-width: 86cqi; max-width: none; }
+  }
+  @media(max-width:760px) {
+    .kr-reviews.kr-reviews--card .kr-reviews__list { grid-template-columns: minmax(0, 1fr); }
+    .kr-reviews[data-full-width="true"] { width: 100%; max-width: 100%; left: auto; transform: none; padding-inline: 16px; }
+  }
 
   .kr-reviews .kr-review__profile {
     display: flex;
