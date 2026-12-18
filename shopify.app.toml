@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "a31e88ea1dc93d91b52c3e93eb849407"
-application_url = "https://product-review-app-theta.vercel.app/"
+application_url = "https://product-review-app-theta.vercel.app/app"
 embedded = true
 name = "KR Product Reviews App & UGC"
 

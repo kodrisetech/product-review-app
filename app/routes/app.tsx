@@ -45,7 +45,7 @@ export default function App() {
            <s-app-nav className="kr-admin-nav">
             <s-link href="/app/reviews?section=reviews">Reviews</s-link>
             <s-link href="/app/collect-reviews?tab=overview">Collect Reviews</s-link>
-            <s-link href="/app/settings?panel=review-widget&view=widgets">Widgets</s-link>
+            <s-link href="/app/widgets">Widgets</s-link>
             <s-link href="/app/settings">Settings</s-link>
           </s-app-nav>
         )}

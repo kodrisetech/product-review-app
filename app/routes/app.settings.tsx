@@ -229,6 +229,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const view = url.searchParams.get("view") === "widgets" ? "widgets" : "settings";
   const requestedPanel = url.searchParams.get("panel") || (view === "widgets" ? "review-widget" : "email-templates");
+  const isWidgetPanel = WIDGET_TYPES.some(([id]) => id === requestedPanel) || requestedPanel === "star-badge";
+  if (url.searchParams.get("popup") !== "1" && (view === "widgets" || isWidgetPanel)) {
+    const widgetParams = new URLSearchParams();
+    if (isWidgetPanel) widgetParams.set("panel", requestedPanel);
+    if (url.searchParams.get("edit") === "1") widgetParams.set("edit", "1");
+    throw redirect(`/app/widgets${widgetParams.size ? `?${widgetParams}` : ""}`);
+  }
   const panel = PANEL_IDS.has(requestedPanel)
     ? requestedPanel
     : view === "widgets" ? "review-widget" : "email-templates";
@@ -930,7 +937,6 @@ function SettingsContent({
   const {
     panel: routePanel,
     editing: routeEditing,
-    view,
     popup,
     themeEditorUrls,
     settings,
@@ -972,7 +978,7 @@ function SettingsContent({
       routeEditing &&
       (routePanel === "review-widget" || Boolean(APPEARANCE_PANELS[routePanel]))
     ) {
-      navigate("/app/settings?panel=review-widget");
+      navigate("/app/widgets");
       return;
     }
     setModalPanel(null);
@@ -1083,19 +1089,6 @@ function SettingsContent({
                   CONFIGURATION
                 </span>
                 <Link
-                  className={
-                    panel === "review-widget" ||
-                    WIDGET_TYPES.some(([id]) => id === panel) ||
-                    panel === "star-badge"
-                      ? "is-active"
-                      : ""
-                  }
-                  to="/app/settings?panel=review-widget"
-                  onClick={() => setModalPanel(null)}
-                >
-                  <span aria-hidden="true">✦</span> Widgets
-                </Link>
-                <Link
                   className={panel === "coupons" ? "is-active" : ""}
                   to="/app/settings?panel=coupons"
                 >
@@ -1126,7 +1119,7 @@ function SettingsContent({
               <div className="kr-settings-sidebar__help">
                 <strong>Need a hand?</strong>
                 <span>
-                  Manage your storefront reviews and widgets from one place.
+                  Manage review collection, email, import, and plan preferences.
                 </span>
               </div>
             </aside>
@@ -2622,7 +2615,7 @@ function SettingsContent({
                   <s-badge tone="success">Available</s-badge>
                   <Link
                     className="kr-settings-router-button kr-settings-router-button--primary"
-                    to={`/app/settings?panel=${panel}&view=widgets&edit=1`}
+                    to={`/app/widgets?panel=${panel}&edit=1`}
                   >
                     Customize {selectedWidget?.[1] || "badge"}
                   </Link>
@@ -2679,7 +2672,7 @@ function SettingsContent({
               </s-banner>
               <Link
                 className="kr-settings-router-button"
-                to="/app/settings?panel=review-widget&view=widgets"
+                to="/app/widgets"
               >
                 Back to available widgets
               </Link>
