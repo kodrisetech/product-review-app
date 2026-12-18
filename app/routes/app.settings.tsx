@@ -5,15 +5,37 @@ import {
   redirect,
   useActionData,
   useLoaderData,
+  useNavigate,
   useNavigation,
 } from "react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiKey, authenticate } from "../shopify.server";
 import db from "../db.server";
 import {
   loadRewardSettings,
   saveRewardSettings,
 } from "../shopper-rewards.server";
+
+function scrollPreviewTrack(
+  event: { currentTarget: HTMLButtonElement },
+  direction: number,
+) {
+  const root = event.currentTarget.closest(
+    ".kr-carousel-preview, .kr-widget-preview",
+  );
+  const track = root?.querySelector<HTMLElement>(
+    ".kr-carousel-preview__track, .kr-widget-preview__cards",
+  );
+  const card = track?.querySelector<HTMLElement>("article");
+  if (!track || !card) return;
+  const styles = getComputedStyle(track);
+  const gap =
+    Number.parseFloat(styles.columnGap) || Number.parseFloat(styles.gap) || 0;
+  track.scrollBy({
+    left: direction * (card.getBoundingClientRect().width + gap),
+    behavior: "smooth",
+  });
+}
 
 const IMPORT_LIMIT = 500;
 const DEFAULT_WIDGET_SETTINGS = {
@@ -231,6 +253,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   return {
     panel,
     editing: url.searchParams.get("edit") === "1",
+    popup: url.searchParams.get("popup") === "1",
     themeEditorUrls: {
       reviews: themeEditorUrl("reviews_display"),
       cards: themeEditorUrl("cards_carousel"),
@@ -263,6 +286,8 @@ export async function action({ request }: ActionFunctionArgs) {
   const { session, admin } = await authenticate.admin(request);
   const data = await request.formData();
   const intent = data.get("intent");
+  const popupQuery =
+    new URL(request.url).searchParams.get("popup") === "1" ? "&popup=1" : "";
 
   if (intent === "save-coupon") {
     return saveRewardSettings(session.shop, "coupon", data);
@@ -356,8 +381,8 @@ export async function action({ request }: ActionFunctionArgs) {
     }
     return redirect(
       data.get("exit") === "1"
-        ? "/app/settings?panel=review-widget&saved=1"
-        : "/app/settings?panel=review-widget&edit=1&saved=1",
+        ? `/app/settings?panel=review-widget&saved=1${popupQuery}`
+        : `/app/settings?panel=review-widget&edit=1&saved=1${popupQuery}`,
     );
   }
 
@@ -585,8 +610,8 @@ export async function action({ request }: ActionFunctionArgs) {
     });
     return redirect(
       data.get("exit") === "1"
-        ? "/app/settings?panel=review-widget"
-        : `/app/settings?panel=${widgetType}&edit=1&saved=1`,
+        ? `/app/settings?panel=review-widget${popupQuery}`
+        : `/app/settings?panel=${widgetType}&edit=1&saved=1${popupQuery}`,
     );
   }
 
@@ -718,8 +743,9 @@ function SettingsContent({
   data: Awaited<ReturnType<typeof loader>>;
 }) {
   const {
-    panel,
-    editing,
+    panel: routePanel,
+    editing: routeEditing,
+    popup,
     themeEditorUrls,
     settings,
     appearances,
@@ -732,6 +758,51 @@ function SettingsContent({
     shop,
     discountsUrl,
   } = data;
+  const widgetEditorRoute =
+    routeEditing &&
+    (routePanel === "review-widget" || Boolean(APPEARANCE_PANELS[routePanel]));
+  const [modalPanel, setModalPanel] = useState<string | null>(
+    popup ? null : widgetEditorRoute ? routePanel : null,
+  );
+  const navigate = useNavigate();
+  const closingModal = useRef(false);
+  const closeModal = useCallback(() => {
+    if (closingModal.current) return;
+    closingModal.current = true;
+    const shopifyModal = (
+      window as Window & {
+        shopify?: { modal?: { hide?: (id: string) => Promise<void> } };
+      }
+    ).shopify?.modal;
+    void shopifyModal?.hide?.("kr-widget-customize-modal");
+    const modal = document.getElementById("kr-widget-customize-modal") as
+      | (HTMLElement & { hide?: () => Promise<void> })
+      | null;
+    void modal?.hide?.();
+    if (popup) return;
+    if (
+      routeEditing &&
+      (routePanel === "review-widget" || Boolean(APPEARANCE_PANELS[routePanel]))
+    ) {
+      navigate("/app/settings?panel=review-widget");
+      return;
+    }
+    setModalPanel(null);
+  }, [navigate, popup, routeEditing, routePanel]);
+  useEffect(() => {
+    if (modalPanel) closingModal.current = false;
+  }, [modalPanel]);
+  useEffect(() => {
+    if (!modalPanel) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modalPanel, closeModal]);
+  const panel = modalPanel ?? routePanel;
+  const showWidgetLibrary =
+    routePanel === "review-widget" || modalPanel != null || widgetEditorRoute;
   const referralUrl =
     referralSettings.enabled && referralSettings.code
       ? `https://${shop}/discount/${encodeURIComponent(referralSettings.code)}?redirect=/`
@@ -775,6 +846,12 @@ function SettingsContent({
     "desktop",
   );
   const selectedWidget = WIDGET_TYPES.find(([id]) => id === panel);
+  const modalTitle =
+    panel === "review-widget"
+      ? "Customize Review Widget"
+      : panel === "star-badge"
+        ? "Customize Star Rating Badge"
+        : `Customize ${selectedWidget?.[1] || "widget"}`;
   const update = (key: keyof typeof DEFAULT_WIDGET_SETTINGS, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const sampleReviews = [
@@ -796,17 +873,17 @@ function SettingsContent({
   const editingLayout = draft.layout.toLowerCase();
 
   return (
-    <s-page heading="Settings" inlineSize="large">
+    <s-page heading={popup ? "" : "Settings"} inlineSize="large">
       {loadingSettings && (
         <s-banner tone="info">Loading widget settings…</s-banner>
       )}
       <s-grid
         gridTemplateColumns={
-          editing ? "minmax(0, 1fr)" : "minmax(190px, 230px) minmax(0, 1fr)"
+          popup ? "minmax(0, 1fr)" : "minmax(190px, 230px) minmax(0, 1fr)"
         }
         gap="base"
       >
-        {!editing && (
+          {!popup && (
           <s-grid-item>
             <aside
               className="kr-settings-sidebar"
@@ -825,6 +902,7 @@ function SettingsContent({
                       : ""
                   }
                   to="/app/settings?panel=review-widget"
+                  onClick={() => setModalPanel(null)}
                 >
                   <span aria-hidden="true">✦</span> Widgets
                 </Link>
@@ -873,9 +951,11 @@ function SettingsContent({
               </div>
             </aside>
           </s-grid-item>
-        )}
+          )}
         <s-grid-item>
-          {panel === "review-widget" && !editing ? (
+          {showWidgetLibrary ? (
+            <>
+            {!popup && (
             <s-section heading="Widgets">
               <s-paragraph>
                 Customize your storefront widgets and add them to a theme.
@@ -886,26 +966,28 @@ function SettingsContent({
                 {WIDGET_CARD_TYPES.map(([id, label]) => {
                   if (id === "star-badge") {
                     return (
-                      <Link key={id} to="/app/settings?panel=star-badge&edit=1" className="kr-widget-choice kr-widget-choice--available">
+                      <button
+                        key={id}
+                        type="button"
+                        className="kr-widget-choice kr-widget-choice--available"
+                        onClick={() => setModalPanel(id)}
+                      >
                         <span className="kr-widget-choice__icon" aria-hidden="true">★</span>
                         <strong>{label}</strong>
                         <span>Customize product and collection ratings</span>
                         <span className="kr-widget-choice__action">Configure →</span>
-                      </Link>
+                      </button>
                     );
                   }
                   const paidCapable =
                     id === "product-faq" || id === "ai-review-summary";
                   const ready = true;
                   return (
-                    <Link
+                    <button
                       key={id}
-                      to={
-                        id === "review-widget"
-                          ? "/app/settings?panel=review-widget&edit=1"
-                          : `/app/settings?panel=${id}&edit=1`
-                      }
+                      type="button"
                       className={`kr-widget-choice${ready ? " kr-widget-choice--available" : ""}${paidCapable ? " kr-widget-choice--paid" : ""}`}
+                      onClick={() => setModalPanel(id)}
                     >
                       <span
                         className="kr-widget-choice__icon"
@@ -932,36 +1014,21 @@ function SettingsContent({
                       <span className="kr-widget-choice__action">
                         Customize →
                       </span>
-                    </Link>
+                    </button>
                   );
                 })}
               </div>
             </s-section>
-          ) : panel === "review-widget" && editing ? (
+            )}
+            {popup ? (
+              <>
+                  {panel === "review-widget" ? (
             <>
-              <div className="kr-customize-intro">
-                <s-section>
-                  <s-stack direction="inline" gap="base" alignItems="center">
-                    <Link
-                      className="kr-settings-router-button"
-                      to="/app/settings?panel=review-widget"
-                    >
-                      ← All widgets
-                    </Link>
-                    <s-heading>Customize Review Widget</s-heading>
-                  </s-stack>
-                  <s-paragraph>
-                    Adjust the controls and review the sample preview on the
-                    right. Saving applies these settings to the live storefront
-                    widget.
-                  </s-paragraph>
-                  {saved && (
-                    <s-banner tone="success">
-                      Widget settings saved and applied to the storefront.
-                    </s-banner>
-                  )}
-                </s-section>
-              </div>
+              {saved && (
+                <s-banner tone="success">
+                  Widget settings saved and applied to the storefront.
+                </s-banner>
+              )}
               <div className="kr-customize-editor-grid">
                 <s-grid
                   gridTemplateColumns="minmax(280px, 380px) minmax(0, 1fr)"
@@ -1220,6 +1287,29 @@ function SettingsContent({
                   <s-grid-item>
                     <s-section heading="Live preview">
                       <div
+                        className="kr-preview-toolbar"
+                        role="group"
+                        aria-label="Preview size"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={previewMode === "desktop"}
+                          onClick={() => setPreviewMode("desktop")}
+                        >
+                          Desktop
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={previewMode === "mobile"}
+                          onClick={() => setPreviewMode("mobile")}
+                        >
+                          Mobile
+                        </button>
+                      </div>
+                      <div
+                        className={`kr-preview-viewport${previewMode === "mobile" ? " kr-preview-viewport--mobile" : ""}`}
+                      >
+                      <div
                         className={`kr-widget-preview kr-widget-preview--${editingLayout}`}
                         style={{
                           color: draft.textColor,
@@ -1341,10 +1431,15 @@ function SettingsContent({
                                 <button
                                   type="button"
                                   aria-label="Previous reviews"
+                                  onClick={(event) => scrollPreviewTrack(event, -1)}
                                 >
                                   ←
                                 </button>
-                                <button type="button" aria-label="Next reviews">
+                                <button
+                                  type="button"
+                                  aria-label="Next reviews"
+                                  onClick={(event) => scrollPreviewTrack(event, 1)}
+                                >
                                   →
                                 </button>
                               </>
@@ -1361,49 +1456,18 @@ function SettingsContent({
                           Write a review
                         </button>
                       </div>
+                      </div>
                     </s-section>
                   </s-grid-item>
                 </s-grid>
               </div>
             </>
-          ) : appearanceKey ? (
-            editing ? (
+                  ) : (
               <>
-                <div className="kr-customize-intro">
+                {(panel === "ai-review-summary" ||
+                  saved ||
+                  (result && "error" in result)) && (
                   <s-section>
-                    <s-stack direction="inline" gap="base" alignItems="center">
-                      <Link
-                        className="kr-settings-router-button"
-                        to="/app/settings?panel=review-widget"
-                      >
-                        ← All widgets
-                      </Link>
-                      <s-heading>
-                        {panel === "star-badge"
-                          ? "Customize Star Rating Badge"
-                          : panel === "cards-carousel"
-                            ? "Customize Cards Carousel"
-                            : panel === "testimonials-carousel"
-                              ? "Customize Testimonials Carousel"
-                              : panel === "videos-carousel"
-                                ? "Customize Videos Carousel"
-                                : panel === "popup-reviews"
-                                  ? "Customize Pop-up Reviews"
-                                  : panel === "review-snippets"
-                                    ? "Customize Review Snippets"
-                                    : panel === "reviews-grid"
-                                      ? "Customize Reviews Grid"
-                                      : panel === "product-faq"
-                                        ? "Customize Product FAQ"
-                                        : panel === "ai-review-summary"
-                                          ? "Customize AI Review Summary"
-                                          : "Customize Star Rating Badge"}
-                      </s-heading>
-                    </s-stack>
-                    <s-paragraph>
-                      Adjust the appearance, preview your changes, then save to
-                      apply them to your storefront widgets.
-                    </s-paragraph>
                     {panel === "ai-review-summary" && (
                       <s-banner
                         tone={aiSummaryConfigured ? "info" : "warning"}
@@ -1422,7 +1486,7 @@ function SettingsContent({
                       <s-banner tone="critical">{result.error}</s-banner>
                     )}
                   </s-section>
-                </div>
+                )}
                 <div className="kr-customize-editor-grid">
                   <s-grid
                     gridTemplateColumns="minmax(280px, 360px) minmax(0, 1fr)"
@@ -2070,12 +2134,18 @@ function SettingsContent({
                                     <button
                                       type="button"
                                       aria-label="Previous reviews"
+                                      onClick={(event) =>
+                                        scrollPreviewTrack(event, -1)
+                                      }
                                     >
                                       ←
                                     </button>
                                     <button
                                       type="button"
                                       aria-label="Next reviews"
+                                      onClick={(event) =>
+                                        scrollPreviewTrack(event, 1)
+                                      }
                                     >
                                       →
                                     </button>
@@ -2334,7 +2404,28 @@ function SettingsContent({
                   </s-grid>
                 </div>
               </>
-            ) : (
+                  )}
+              </>
+            ) : modalPanel ? (
+              <ui-modal
+                id="kr-widget-customize-modal"
+                variant="max"
+                src={`/app/settings?panel=${encodeURIComponent(modalPanel)}&edit=1&popup=1`}
+                ref={(node) => {
+                  const modal = node as
+                    | (HTMLElement & { show?: () => Promise<void> })
+                    | null;
+                  if (!modal || modal.dataset.opened === "true") return;
+                  modal.dataset.opened = "true";
+                  modal.addEventListener("hide", () => closeModal());
+                  void modal.show?.();
+                }}
+              >
+                <ui-title-bar title={modalTitle} />
+              </ui-modal>
+            ) : null}
+            </>
+          ) : appearanceKey ? (
               <s-section
                 heading={
                   panel === "star-badge"
@@ -2401,7 +2492,6 @@ function SettingsContent({
                   )}
                 </s-stack>
               </s-section>
-            )
           ) : selectedWidget ? (
             <s-section heading={selectedWidget[1]}>
               <s-banner tone="info">

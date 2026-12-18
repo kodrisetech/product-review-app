@@ -16,23 +16,28 @@ export const links: LinksFunction = () => [
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
+  const popup = new URL(request.url).searchParams.get("popup") === "1";
 
   // eslint-disable-next-line no-undef
-  return { apiKey: process.env.SHOPIFY_API_KEY || "" };
+  return { apiKey: process.env.SHOPIFY_API_KEY || "", popup };
 };
 
 export default function App() {
-  const { apiKey } = useLoaderData<typeof loader>();
+  const { apiKey, popup } = useLoaderData<typeof loader>();
 
   return (
     <AppProvider apiKey={apiKey}>
       <div className="kr-admin-shell">
-        <s-app-nav className="kr-admin-nav">
-          <s-link href="/app">Home</s-link>
-          <s-link href="/app/reviews">Reviews</s-link>
-          <s-link href="/app/review-requests">Review requests and emails</s-link>
-          <s-link href="/app/settings">Settings</s-link>
-        </s-app-nav>
+        {!popup && (
+          <s-app-nav className="kr-admin-nav">
+            <s-link href="/app">Home</s-link>
+            <s-link href="/app/reviews">Reviews</s-link>
+            <s-link href="/app/review-requests">
+              Review requests and emails
+            </s-link>
+            <s-link href="/app/settings">Settings</s-link>
+          </s-app-nav>
+        )}
         <main className="kr-admin-main">
           <Outlet />
         </main>
