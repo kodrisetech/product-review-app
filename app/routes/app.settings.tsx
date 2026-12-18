@@ -8,6 +8,7 @@ import {
   useNavigation,
 } from "react-router";
 import { useEffect, useState } from "react";
+import { createHash, randomBytes } from "node:crypto";
 import { apiKey, authenticate } from "../shopify.server";
 import db from "../db.server";
 import {
@@ -16,6 +17,23 @@ import {
 } from "../shopper-rewards.server";
 
 const IMPORT_LIMIT = 500;
+const EMAIL_TEMPLATE_DEFAULTS = {
+  requestSubject: "How are you enjoying {{ product_title }}?",
+  requestHeading: "How was your purchase?",
+  requestMessage: "We hope you’re enjoying {{ product_title }}. Would you take a moment to share your rating and review?",
+  requestButton: "Rate and review",
+  storeReviewFallback: true,
+  smartStyling: true,
+  smartEmailTemplate: true,
+  reviewConfirmation: true,
+  replyNotification: true,
+  mediaReminder: false,
+  qaNotification: true,
+  couponEmail: false,
+  couponReminder: false,
+  referralEmail: false,
+  referralReminder: false,
+};
 const DEFAULT_WIDGET_SETTINGS = {
   layout: "STANDARD",
   accentColor: "#008060",
@@ -128,9 +146,9 @@ const WIDGET_TYPES = [
 ] as const;
 const WIDGET_CARD_TYPES = [WIDGET_TYPES[0], ["star-badge", "Star rating badge"] as const, ...WIDGET_TYPES.slice(1)];
 const EXTRA_PANELS = [
+  ["email-templates", "Email templates"],
   ["star-badge", "Star rating badge"],
   ["coupons", "Coupon rewards"],
-  ["referrals", "Referral program"],
   ["import", "Import reviews"],
   ["pricing", "Plan and pricing"],
 ] as const;
@@ -187,10 +205,11 @@ function validColor(value: FormDataEntryValue | null, fallback: string) {
 export async function loader({ request }: LoaderFunctionArgs) {
   const { session } = await authenticate.admin(request);
   const url = new URL(request.url);
-  const requestedPanel = url.searchParams.get("panel") || "review-widget";
+  const view = url.searchParams.get("view") === "widgets" ? "widgets" : "settings";
+  const requestedPanel = url.searchParams.get("panel") || (view === "widgets" ? "review-widget" : "email-templates");
   const panel = PANEL_IDS.has(requestedPanel)
     ? requestedPanel
-    : "review-widget";
+    : view === "widgets" ? "review-widget" : "email-templates";
   const [
     savedSettings,
     pending,
@@ -199,6 +218,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     appearanceRows,
     couponSettings,
     referralSettings,
+    emailTemplateRow,
   ] = await Promise.all([
     db.reviewWidgetSettings.findUnique({ where: { shop: session.shop } }),
     db.review.count({ where: { shop: session.shop, status: "PENDING" } }),
@@ -209,7 +229,18 @@ export async function loader({ request }: LoaderFunctionArgs) {
       : Promise.resolve([]),
     loadRewardSettings(session.shop, "coupon"),
     loadRewardSettings(session.shop, "referral"),
+    db.widgetCustomization?.findUnique
+      ? db.widgetCustomization.findUnique({
+          where: { shop_widgetType: { shop: session.shop, widgetType: "emailTemplates" } },
+        })
+      : Promise.resolve(null),
   ]);
+  let emailTemplates = { ...EMAIL_TEMPLATE_DEFAULTS };
+  if (emailTemplateRow?.settings) {
+    try {
+      emailTemplates = { ...emailTemplates, ...JSON.parse(emailTemplateRow.settings) };
+    } catch { /* retain defaults for invalid stored JSON */ }
+  }
   const appearances = { ...DEFAULT_APPEARANCES };
   for (const row of appearanceRows) {
     const key = row.widgetType as keyof typeof DEFAULT_APPEARANCES;
@@ -230,6 +261,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       : null;
   return {
     panel,
+    view,
     editing: url.searchParams.get("edit") === "1",
     themeEditorUrls: {
       reviews: themeEditorUrl("reviews_display"),
@@ -250,6 +282,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
     saved: url.searchParams.get("saved") === "1",
     couponSettings,
     referralSettings,
+    emailTemplates,
+    resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim() && process.env.REVIEW_REQUEST_FROM_EMAIL?.trim()),
     aiSummaryConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
     shop: session.shop,
     discountsUrl: `https://admin.shopify.com/store/${encodeURIComponent(session.shop.replace(/\.myshopify\.com$/, ""))}/discounts`,
@@ -270,6 +304,100 @@ export async function action({ request }: ActionFunctionArgs) {
 
   if (intent === "save-referral") {
     return saveRewardSettings(session.shop, "referral", data);
+  }
+
+  if (intent === "save-email-templates") {
+    const values = {
+      requestSubject: String(data.get("requestSubject") || EMAIL_TEMPLATE_DEFAULTS.requestSubject).trim().slice(0, 150) || EMAIL_TEMPLATE_DEFAULTS.requestSubject,
+      requestHeading: String(data.get("requestHeading") || EMAIL_TEMPLATE_DEFAULTS.requestHeading).trim().slice(0, 120) || EMAIL_TEMPLATE_DEFAULTS.requestHeading,
+      requestMessage: String(data.get("requestMessage") || EMAIL_TEMPLATE_DEFAULTS.requestMessage).trim().slice(0, 500) || EMAIL_TEMPLATE_DEFAULTS.requestMessage,
+      requestButton: String(data.get("requestButton") || EMAIL_TEMPLATE_DEFAULTS.requestButton).trim().slice(0, 60) || EMAIL_TEMPLATE_DEFAULTS.requestButton,
+      ...Object.fromEntries([
+        "storeReviewFallback", "smartStyling", "smartEmailTemplate", "reviewConfirmation",
+        "replyNotification", "mediaReminder", "qaNotification", "couponEmail",
+        "couponReminder", "referralEmail", "referralReminder",
+      ].map((name) => [name, data.get(name) === "on"])),
+    };
+    await db.widgetCustomization.upsert({
+      where: { shop_widgetType: { shop: session.shop, widgetType: "emailTemplates" } },
+      create: { shop: session.shop, widgetType: "emailTemplates", settings: JSON.stringify(values) },
+      update: { settings: JSON.stringify(values), updatedAt: new Date() },
+    });
+    return redirect("/app/settings?panel=email-templates&saved=1");
+  }
+
+  if (intent === "create-review-transfer-code") {
+    const code = randomBytes(16).toString("hex").toUpperCase();
+    const transfer = { tokenHash: createHash("sha256").update(code).digest("hex"), expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(), consumedAt: null };
+    await db.widgetCustomization.upsert({
+      where: { shop_widgetType: { shop: session.shop, widgetType: "reviewTransfer" } },
+      create: { shop: session.shop, widgetType: "reviewTransfer", settings: JSON.stringify(transfer) },
+      update: { settings: JSON.stringify(transfer), updatedAt: new Date() },
+    });
+    return { transferCode: code, transferExpiresAt: transfer.expiresAt };
+  }
+
+  if (intent === "import-kr-reviews") {
+    const code = String(data.get("transferCode") || "").trim().toUpperCase();
+    if (!/^[A-F0-9]{32}$/.test(code)) return { error: "Enter the 32-character transfer code from the source KR Reviews store." };
+    const tokenHash = createHash("sha256").update(code).digest("hex");
+    const transferRows = await db.widgetCustomization.findMany({ where: { widgetType: "reviewTransfer" } });
+    const source = transferRows.find((row) => {
+      try {
+        const transfer = JSON.parse(row.settings);
+        return transfer.tokenHash === tokenHash && !transfer.consumedAt && new Date(transfer.expiresAt).getTime() > Date.now();
+      } catch { return false; }
+    });
+    if (!source) return { error: "That code is invalid, expired, or already used. Generate a fresh code in the source store." };
+    if (source.shop === session.shop) return { error: "Generate the code from the other KR Reviews store, then enter it here." };
+
+    const sourceReviews = await db.review.findMany({
+      where: { shop: source.shop, status: "APPROVED", reviewType: "PRODUCT" },
+      orderBy: { createdAt: "asc" }, take: IMPORT_LIMIT,
+      select: { id: true, productTitle: true, reviewerName: true, rating: true, title: true, body: true, mediaUrls: true, createdAt: true },
+    });
+    const neededTitles = new Set(sourceReviews.map((review) => review.productTitle?.trim().toLocaleLowerCase()).filter((value): value is string => Boolean(value)));
+    const productMap = new Map<string, { id: string; title: string } | null>();
+    let cursor: string | null = null;
+    for (let page = 0; page < 20 && neededTitles.size; page++) {
+      const response = await admin.graphql(`#graphql
+        query TransferProducts($after: String) { products(first: 250, after: $after) { nodes { id title } pageInfo { hasNextPage endCursor } } }
+      `, { variables: { after: cursor } });
+      const payload = await response.json() as { data?: { products?: { nodes: Array<{id:string; title:string}>; pageInfo: {hasNextPage:boolean; endCursor:string|null} } } };
+      const pageData = payload.data?.products;
+      if (!response.ok || !pageData) return { error: "Could not load destination products from Shopify. Try again." };
+      for (const product of pageData.nodes) {
+        const title = product.title.trim().toLocaleLowerCase();
+        if (!neededTitles.has(title)) continue;
+        productMap.set(title, productMap.has(title) ? null : { id: product.id.split("/").pop()!, title: product.title });
+      }
+      if (!pageData.pageInfo.hasNextPage) break;
+      cursor = pageData.pageInfo.endCursor;
+    }
+    const eligible = sourceReviews.flatMap((review) => {
+      const title = review.productTitle?.trim().toLocaleLowerCase();
+      const product = title ? productMap.get(title) : null;
+      return product ? [{ review, product }] : [];
+    });
+    const existing = await db.review.findMany({ where: { shop: session.shop, source: "IMPORT" }, select: { tags: true } });
+    const existingMarkers = new Set(existing.flatMap((review) => { try { return JSON.parse(review.tags) as string[]; } catch { return []; } }));
+    const fresh = eligible.filter(({ review }) => !existingMarkers.has(`kr-transfer:${source.shop}:${review.id}`));
+    const importedAt = new Date();
+    const consumedSettings = JSON.stringify({ ...JSON.parse(source.settings), consumedAt: importedAt.toISOString() });
+    const outcome = await db.$transaction(async (tx) => {
+      const claimed = await tx.widgetCustomization.updateMany({ where: { id: source.id, settings: source.settings }, data: { settings: consumedSettings, updatedAt: importedAt } });
+      if (!claimed.count) return false;
+      if (fresh.length) await tx.review.createMany({ data: fresh.map(({review, product}) => ({
+        shop: session.shop, productId: product.id, productTitle: product.title,
+        reviewerName: review.reviewerName, reviewerEmail: null, rating: review.rating,
+        title: review.title, body: review.body, mediaUrls: review.mediaUrls,
+        status: "PENDING", reviewType: "PRODUCT", source: "IMPORT", verifiedPurchase: false,
+        createdAt: review.createdAt, tags: JSON.stringify([`kr-transfer:${source.shop}:${review.id}`]),
+      })) });
+      return true;
+    });
+    if (!outcome) return { error: "This transfer code was just used by another import. Generate a new code in the source store." };
+    return { success: `Imported ${fresh.length} reviews as pending; ${sourceReviews.length - fresh.length} were skipped because the product did not match uniquely or the review was already imported.`, transferDone: true };
   }
 
   if (intent === "save-widget") {
@@ -356,8 +484,8 @@ export async function action({ request }: ActionFunctionArgs) {
     }
     return redirect(
       data.get("exit") === "1"
-        ? "/app/settings?panel=review-widget&saved=1"
-        : "/app/settings?panel=review-widget&edit=1&saved=1",
+        ? "/app/settings?panel=review-widget&view=widgets&saved=1"
+        : "/app/settings?panel=review-widget&view=widgets&edit=1&saved=1",
     );
   }
 
@@ -585,8 +713,8 @@ export async function action({ request }: ActionFunctionArgs) {
     });
     return redirect(
       data.get("exit") === "1"
-        ? "/app/settings?panel=review-widget"
-        : `/app/settings?panel=${widgetType}&edit=1&saved=1`,
+        ? "/app/settings?panel=review-widget&view=widgets"
+        : `/app/settings?panel=${widgetType}&view=widgets&edit=1&saved=1`,
     );
   }
 
@@ -598,20 +726,26 @@ export async function action({ request }: ActionFunctionArgs) {
     const parsed = parseCsv(await file.text());
     if (parsed.length < 2)
       return { error: "The CSV needs a header row and at least one review." };
-    const headers = parsed[0].map((value) =>
-      value.toLowerCase().replaceAll(" ", "").replaceAll("_", ""),
-    );
-    const index = (name: string) => headers.indexOf(name);
-    const required = ["productid", "reviewername", "rating", "title", "body"];
-    if (required.some((name) => index(name) < 0)) {
+    const headers = parsed[0].map((value) => value.replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]/g, ""));
+    const index = (...names: string[]) => headers.findIndex((header) => names.includes(header));
+    const productIdIndex = index("productid", "shopifyproductid", "productgid");
+    const productHandleIndex = index("producthandle", "handle");
+    const productTitleIndex = index("producttitle", "productname", "product");
+    const nameIndex = index("reviewername", "author", "name", "customername");
+    const ratingIndex = index("rating", "stars", "score");
+    const titleIndex = index("title", "reviewtitle", "headline");
+    const bodyIndex = index("body", "reviewbody", "review", "content", "comment");
+    if ((productIdIndex < 0 && productHandleIndex < 0 && productTitleIndex < 0) || [nameIndex, ratingIndex, titleIndex, bodyIndex].some((value) => value < 0)) {
       return {
         error:
-          "Required columns: productId, reviewerName, rating, title, body. reviewerEmail is optional.",
+          "CSV needs a productId, productHandle, or productTitle column, plus reviewerName, rating, title, and body. Common Judge.me CSV headers are supported.",
       };
     }
-    const emailIndex = index("revieweremail");
+    const emailIndex = index("revieweremail", "email", "customeremail");
     const imported: Array<{
       productId: string;
+      productHandle: string;
+      productTitle: string;
       reviewerName: string;
       reviewerEmail: string | null;
       rating: number;
@@ -619,16 +753,18 @@ export async function action({ request }: ActionFunctionArgs) {
       body: string;
     }> = [];
     for (const row of parsed.slice(1, IMPORT_LIMIT + 1)) {
-      const rawId = row[index("productid")] || "";
+      const rawId = productIdIndex >= 0 ? row[productIdIndex] || "" : "";
       const match = rawId.match(/(?:gid:\/\/shopify\/Product\/)?(\d{1,20})$/);
       const productId = match?.[1] || "";
-      const reviewerName = row[index("reviewername")] || "";
-      const rating = Number(row[index("rating")]);
-      const title = row[index("title")] || "";
-      const body = row[index("body")] || "";
+      const productHandle = productHandleIndex >= 0 ? (row[productHandleIndex] || "").trim() : "";
+      const productTitle = productTitleIndex >= 0 ? (row[productTitleIndex] || "").trim() : "";
+      const reviewerName = row[nameIndex] || "";
+      const rating = Number(row[ratingIndex]);
+      const title = row[titleIndex] || "Imported review";
+      const body = row[bodyIndex] || "";
       const reviewerEmail = emailIndex >= 0 ? row[emailIndex] || "" : "";
       if (
-        !productId ||
+        !(productId || productHandle || productTitle) ||
         !reviewerName ||
         reviewerName.length > 100 ||
         !Number.isInteger(rating) ||
@@ -646,6 +782,8 @@ export async function action({ request }: ActionFunctionArgs) {
       }
       imported.push({
         productId,
+        productHandle,
+        productTitle,
         reviewerName,
         reviewerEmail: reviewerEmail || null,
         rating,
@@ -659,7 +797,7 @@ export async function action({ request }: ActionFunctionArgs) {
       };
     const productIds = [
       ...new Set(
-        imported.map((review) => `gid://shopify/Product/${review.productId}`),
+        imported.filter((review) => review.productId).map((review) => `gid://shopify/Product/${review.productId}`),
       ),
     ];
     const productResponse = await admin.graphql(
@@ -669,33 +807,80 @@ export async function action({ request }: ActionFunctionArgs) {
       { variables: { ids: productIds } },
     );
     const productPayload = (await productResponse.json()) as {
+      errors?: Array<{ message: string }>;
       data?: { nodes?: Array<{ id: string; title: string } | null> };
     };
-    const products = new Map(
+    if (!productResponse.ok || productPayload.errors?.length) return { error: "Could not verify product IDs with Shopify. Try again." };
+    const products = new Map<string, { id: string; title: string }>(
       (productPayload.data?.nodes || [])
         .filter((product): product is { id: string; title: string } =>
           Boolean(product),
         )
-        .map((product) => [product.id.split("/").pop()!, product.title]),
+        .map((product) => [product.id.split("/").pop()!, { id: product.id.split("/").pop()!, title: product.title }]),
     );
-    if (imported.some((review) => !products.has(review.productId)))
+    const requiredHandles = new Set(imported.map((review) => review.productHandle).filter(Boolean));
+    const requiredTitles = new Set(imported.map((review) => review.productTitle.toLocaleLowerCase()).filter(Boolean));
+    let cursor: string | null = null;
+    for (let page = 0; page < 20 && (requiredHandles.size || requiredTitles.size); page++) {
+      const response = await admin.graphql(`#graphql
+        query CsvImportProducts($after: String) { products(first: 250, after: $after) { nodes { id title handle } pageInfo { hasNextPage endCursor } } }
+      `, { variables: { after: cursor } });
+      const payload = await response.json() as { data?: { products?: { nodes:Array<{id:string;title:string;handle:string}>;pageInfo:{hasNextPage:boolean;endCursor:string|null} } } };
+      const pageData = payload.data?.products;
+      if (!response.ok || !pageData) return { error: "Could not load products from Shopify for matching. Try again." };
+      for (const product of pageData.nodes) {
+        const id = product.id.split("/").pop()!;
+        const titleKey = product.title.trim().toLocaleLowerCase();
+        if (requiredHandles.has(product.handle)) products.set(`handle:${product.handle}`, { id, title: product.title });
+        if (requiredTitles.has(titleKey)) products.set(`title:${titleKey}`, products.has(`title:${titleKey}`) ? { id: "", title: product.title } : { id, title: product.title });
+      }
+      if (!pageData.pageInfo.hasNextPage) break;
+      cursor = pageData.pageInfo.endCursor;
+    }
+    const resolved = imported.map((review) => {
+      const resolvedProduct = review.productId && products.has(review.productId)
+        ? products.get(review.productId)!
+        : review.productHandle && products.has(`handle:${review.productHandle}`)
+          ? products.get(`handle:${review.productHandle}`)!
+          : review.productTitle && products.has(`title:${review.productTitle.toLocaleLowerCase()}`)
+            ? products.get(`title:${review.productTitle.toLocaleLowerCase()}`)!
+            : null;
+      const importKey = resolvedProduct?.id
+        ? `csv-import:${createHash("sha256").update(JSON.stringify([resolvedProduct.id, review.reviewerName, review.reviewerEmail, review.rating, review.title, review.body])).digest("hex")}`
+        : "";
+      return { ...review, resolvedProduct, importKey };
+    });
+    const unresolved = resolved.filter((review) => !review.resolvedProduct?.id);
+    if (unresolved.length)
       return {
-        error:
-          "One or more product IDs do not belong to this store. Import was not applied.",
+        error: `${unresolved.length} review rows could not be matched to products in this store. Add valid product IDs, handles, or exact product titles; no rows were imported.`,
       };
-    await db.review.createMany({
-      data: imported.map((review) => ({
-        ...review,
+    const existingCsvImports = await db.review.findMany({ where: { shop: session.shop, source: "IMPORT" }, select: { tags: true } });
+    const existingCsvMarkers = new Set(existingCsvImports.flatMap((review) => { try { return JSON.parse(review.tags) as string[]; } catch { return []; } }));
+    const freshImports = resolved.filter((review) => {
+      if (existingCsvMarkers.has(review.importKey)) return false;
+      existingCsvMarkers.add(review.importKey);
+      return true;
+    });
+    if (freshImports.length) await db.review.createMany({
+      data: freshImports.map((review) => ({
+        productId: review.resolvedProduct!.id,
         shop: session.shop,
-        productTitle: products.get(review.productId)!,
+        productTitle: review.resolvedProduct!.title,
+        reviewerName: review.reviewerName,
+        reviewerEmail: review.reviewerEmail,
+        rating: review.rating,
+        title: review.title,
+        body: review.body,
         status: "PENDING",
         source: "IMPORT",
         reviewType: "PRODUCT",
         verifiedPurchase: false,
+        tags: JSON.stringify([review.importKey]),
       })),
     });
     return {
-      success: `Imported ${imported.length} reviews as pending. Review them before publishing.`,
+      success: `Imported ${freshImports.length} reviews as pending; skipped ${imported.length - freshImports.length} duplicates. Review them before publishing.`,
     };
   }
 
@@ -719,6 +904,7 @@ function SettingsContent({
 }) {
   const {
     panel,
+    view,
     editing,
     themeEditorUrls,
     settings,
@@ -728,6 +914,8 @@ function SettingsContent({
     pricingPlanUrl,
     couponSettings,
     referralSettings,
+    emailTemplates,
+    resendConfigured,
     aiSummaryConfigured,
     shop,
     discountsUrl,
@@ -741,6 +929,7 @@ function SettingsContent({
     navigation.state !== "idle" &&
     navigation.location?.pathname === "/app/settings";
   const result = useActionData<typeof action>();
+  const [importFileName, setImportFileName] = useState("");
   const [draft, setDraft] = useState(settings);
   useEffect(() => setDraft(settings), [settings]);
   const appearanceKey = APPEARANCE_PANELS[panel];
@@ -796,17 +985,17 @@ function SettingsContent({
   const editingLayout = draft.layout.toLowerCase();
 
   return (
-    <s-page heading="Settings" inlineSize="large">
+    <s-page heading={view === "widgets" ? "Widgets" : "Settings"} inlineSize="large">
       {loadingSettings && (
         <s-banner tone="info">Loading widget settings…</s-banner>
       )}
       <s-grid
         gridTemplateColumns={
-          editing ? "minmax(0, 1fr)" : "minmax(190px, 230px) minmax(0, 1fr)"
+          editing || view === "widgets" ? "minmax(0, 1fr)" : "minmax(190px, 230px) minmax(0, 1fr)"
         }
         gap="base"
       >
-        {!editing && (
+        {!editing && view !== "widgets" && (
           <s-grid-item>
             <aside
               className="kr-settings-sidebar"
@@ -817,28 +1006,10 @@ function SettingsContent({
                   CONFIGURATION
                 </span>
                 <Link
-                  className={
-                    panel === "review-widget" ||
-                    WIDGET_TYPES.some(([id]) => id === panel) ||
-                    panel === "star-badge"
-                      ? "is-active"
-                      : ""
-                  }
-                  to="/app/settings?panel=review-widget"
-                >
-                  <span aria-hidden="true">✦</span> Widgets
-                </Link>
-                <Link
                   className={panel === "coupons" ? "is-active" : ""}
                   to="/app/settings?panel=coupons"
                 >
                   <span aria-hidden="true">％</span> Coupon rewards
-                </Link>
-                <Link
-                  className={panel === "referrals" ? "is-active" : ""}
-                  to="/app/settings?panel=referrals"
-                >
-                  <span aria-hidden="true">↗</span> Referral program
                 </Link>
                 <Link
                   className={panel === "import" ? "is-active" : ""}
@@ -847,23 +1018,20 @@ function SettingsContent({
                   <span aria-hidden="true">⇧</span> Import reviews
                 </Link>
                 <Link
+                  className={panel === "email-templates" ? "is-active" : ""}
+                  to="/app/settings?panel=email-templates"
+                >
+                  <span aria-hidden="true">✉</span> Email templates
+                </Link>
+                <Link
                   className={panel === "pricing" ? "is-active" : ""}
                   to="/app/settings?panel=pricing"
                 >
                   <span aria-hidden="true">◇</span> Plan and pricing
                 </Link>
-                <Link to="/app/review-requests">
-                  <span aria-hidden="true">✉</span> Automated review requests
-                </Link>
               </div>
               <div className="kr-settings-sidebar__group">
                 <span className="kr-settings-sidebar__eyebrow">YOUR APP</span>
-                <Link to="/app">
-                  <span aria-hidden="true">⌂</span> Dashboard
-                </Link>
-                <Link to="/app/reviews">
-                  <span aria-hidden="true">☷</span> Review management
-                </Link>
               </div>
               <div className="kr-settings-sidebar__help">
                 <strong>Need a hand?</strong>
@@ -886,7 +1054,7 @@ function SettingsContent({
                 {WIDGET_CARD_TYPES.map(([id, label]) => {
                   if (id === "star-badge") {
                     return (
-                      <Link key={id} to="/app/settings?panel=star-badge&edit=1" className="kr-widget-choice kr-widget-choice--available">
+                      <Link key={id} to="/app/settings?panel=star-badge&view=widgets&edit=1" className="kr-widget-choice kr-widget-choice--available">
                         <span className="kr-widget-choice__icon" aria-hidden="true">★</span>
                         <strong>{label}</strong>
                         <span>Customize product and collection ratings</span>
@@ -902,8 +1070,8 @@ function SettingsContent({
                       key={id}
                       to={
                         id === "review-widget"
-                          ? "/app/settings?panel=review-widget&edit=1"
-                          : `/app/settings?panel=${id}&edit=1`
+                          ? "/app/settings?panel=review-widget&view=widgets&edit=1"
+                          : `/app/settings?panel=${id}&view=widgets&edit=1`
                       }
                       className={`kr-widget-choice${ready ? " kr-widget-choice--available" : ""}${paidCapable ? " kr-widget-choice--paid" : ""}`}
                     >
@@ -944,7 +1112,7 @@ function SettingsContent({
                   <s-stack direction="inline" gap="base" alignItems="center">
                     <Link
                       className="kr-settings-router-button"
-                      to="/app/settings?panel=review-widget"
+                      to="/app/settings?panel=review-widget&view=widgets"
                     >
                       ← All widgets
                     </Link>
@@ -1374,7 +1542,7 @@ function SettingsContent({
                     <s-stack direction="inline" gap="base" alignItems="center">
                       <Link
                         className="kr-settings-router-button"
-                        to="/app/settings?panel=review-widget"
+                        to="/app/settings?panel=review-widget&view=widgets"
                       >
                         ← All widgets
                       </Link>
@@ -2351,7 +2519,7 @@ function SettingsContent({
                   <s-badge tone="success">Available</s-badge>
                   <Link
                     className="kr-settings-router-button kr-settings-router-button--primary"
-                    to={`/app/settings?panel=${panel}&edit=1`}
+                    to={`/app/settings?panel=${panel}&view=widgets&edit=1`}
                   >
                     Customize {selectedWidget?.[1] || "badge"}
                   </Link>
@@ -2409,51 +2577,89 @@ function SettingsContent({
               </s-banner>
               <Link
                 className="kr-settings-router-button"
-                to="/app/settings?panel=review-widget"
+                to="/app/settings?panel=review-widget&view=widgets"
               >
                 Back to available widgets
               </Link>
             </s-section>
-          ) : panel === "import" ? (
-            <s-section heading="Import reviews">
-              <s-paragraph>
-                Upload a CSV to import product reviews. Imported reviews start
-                as pending and require approval before appearing on your
-                storefront.
-              </s-paragraph>
-              <s-paragraph>
-                Required columns: productId, reviewerName, rating, title, body.
-                Optional: reviewerEmail. Use numeric product IDs or Shopify
-                product GIDs.
-              </s-paragraph>
-              <Form method="post" encType="multipart/form-data">
-                <input type="hidden" name="intent" value="import-reviews" />
-                <s-stack gap="base">
-                  <label htmlFor="review-import-file">Review CSV file</label>
-                  <input
-                    id="review-import-file"
-                    type="file"
-                    name="file"
-                    accept=".csv,text/csv"
-                    required
-                  />
-                  <s-button type="submit" variant="primary">
-                    Import reviews
-                  </s-button>
-                </s-stack>
+          ) : panel === "email-templates" ? (
+            <div className="kr-email-settings">
+              <header className="kr-settings-hero kr-settings-hero--email">
+                <span className="kr-settings-hero__icon" aria-hidden="true">✉</span>
+                <div>
+                  <span className="kr-settings-hero__eyebrow">CUSTOMER EMAILS</span>
+                  <h2>Email templates</h2>
+                  <p>Customize review request emails and choose which review notifications KR Reviews sends.</p>
+                </div>
+              </header>
+              {!resendConfigured && <s-banner tone="warning">Email preferences are saved, but delivery needs <code>RESEND_API_KEY</code> and <code>REVIEW_REQUEST_FROM_EMAIL</code> configured on the server.</s-banner>}
+              <Form method="post" className="kr-email-settings__form">
+                <input type="hidden" name="intent" value="save-email-templates" />
+                <section className="kr-email-card">
+                  <div className="kr-email-card__heading">
+                    <div><h3>Review request and reminder emails</h3><p>Personalize the automated post-purchase review request.</p></div>
+                    <span className="kr-settings-status is-enabled">Template ready</span>
+                  </div>
+                  <div className="kr-email-fields">
+                    <label>Subject line<input name="requestSubject" defaultValue={emailTemplates.requestSubject} maxLength={150} /></label>
+                    <label>Email heading<input name="requestHeading" defaultValue={emailTemplates.requestHeading} maxLength={120} /></label>
+                    <label>Message<textarea name="requestMessage" defaultValue={emailTemplates.requestMessage} maxLength={500} rows={3} /></label>
+                    <label>Button text<input name="requestButton" defaultValue={emailTemplates.requestButton} maxLength={60} /></label>
+                  </div>
+                  <p className="kr-email-help">Use <code>{"{{ customer_name }}"}</code> and <code>{"{{ product_title }}"}</code> in the subject or message. Reminders are not sent by the current automation yet.</p>
+                  <div className="kr-email-toggle-list">
+                    <label><input type="checkbox" name="storeReviewFallback" defaultChecked={emailTemplates.storeReviewFallback} /><span><strong>Store review fallback</strong><small>Keep a store-level review link available when a product link is missing.</small></span></label>
+                    <label><input type="checkbox" name="smartStyling" defaultChecked={emailTemplates.smartStyling} /><span><strong>Smart styling</strong><small>Use a clean, responsive KR Reviews email layout.</small></span></label>
+                    <label><input type="checkbox" name="smartEmailTemplate" defaultChecked={emailTemplates.smartEmailTemplate} /><span><strong>Smart email template</strong><small>Apply the formatted template to automated review requests.</small></span></label>
+                  </div>
+                </section>
+                <section className="kr-email-card">
+                  <div className="kr-email-card__heading"><div><h3>Post-review notifications</h3><p>Let shoppers know when something happens to their review.</p></div></div>
+                  <div className="kr-email-toggle-list">
+                    <label><input type="checkbox" name="reviewConfirmation" defaultChecked={emailTemplates.reviewConfirmation} /><span><strong>Review confirmation</strong><small>Send a confirmation after a shopper submits a review.</small></span><em>{emailTemplates.reviewConfirmation ? "On" : "Off"}</em></label>
+                    <label><input type="checkbox" name="replyNotification" defaultChecked={emailTemplates.replyNotification} /><span><strong>Reply notification</strong><small>Email the reviewer when you reply to their review.</small></span><em>{emailTemplates.replyNotification ? "On" : "Off"}</em></label>
+                    <div className="kr-email-toggle-list__locked"><span><strong>Media reminder</strong><small>Remind reviewers to add a photo or video.</small></span><em>Awesome · Coming soon</em></div>
+                    <div className="kr-email-toggle-list__locked"><span><strong>Q&amp;A notification</strong><small>Notify shoppers when you answer a product question.</small></span><em>Awesome · Coming soon</em></div>
+                  </div>
+                </section>
+                <section className="kr-email-card">
+                  <div className="kr-email-card__heading"><div><h3>Discounts and rewards</h3><p>Email templates for reward programs.</p></div></div>
+                  <div className="kr-email-toggle-list">
+                    <div className="kr-email-toggle-list__locked"><span><strong>Coupon</strong><small>Manage coupon reward emails for loyal customers.</small></span><em>Awesome · Coming soon</em></div>
+                    <div className="kr-email-toggle-list__locked"><span><strong>Coupon reminder</strong><small>Remind customers who have not used a coupon.</small></span><em>Awesome · Coming soon</em></div>
+                  </div>
+                </section>
+                <div className="kr-email-actions"><s-button type="submit" variant="primary" disabled={navigation.state !== "idle"}>{navigation.state !== "idle" ? "Saving…" : "Save email settings"}</s-button></div>
               </Form>
-              {result && "error" in result && (
-                <s-banner tone="critical">{result.error}</s-banner>
-              )}
-              {result && "success" in result && (
-                <s-banner tone="success">
-                  {result.success}{" "}
-                  <Link to="/app/reviews?tab=pending">
-                    Open pending reviews
-                  </Link>
-                </s-banner>
-              )}
-            </s-section>
+              {saved && <s-banner tone="success">Email settings saved.</s-banner>}
+            </div>
+          ) : panel === "import" ? (
+            <div className="kr-import-page">
+              <header className="kr-settings-hero kr-settings-hero--import">
+                <span className="kr-settings-hero__icon" aria-hidden="true">⇧</span>
+                <div><span className="kr-settings-hero__eyebrow">BRING YOUR FEEDBACK</span><h2>Import reviews</h2><p>Bring reviews from another platform or transfer approved reviews from another KR Reviews store.</p></div>
+              </header>
+              <section className="kr-email-card">
+                <div className="kr-email-card__heading"><div><h3>Import from another review platform</h3><p>Export reviews as a CSV from your current provider, then upload the file here.</p></div></div>
+                <ol className="kr-import-steps"><li>Export product reviews as CSV from your review platform.</li><li>Include product ID, product handle, or exact product title to match reviews to this store’s products.</li><li>Drop the CSV file below. Imported reviews stay pending until you approve them.</li></ol>
+                <p className="kr-email-help">Accepted columns include common names such as <code>product_handle</code>, <code>reviewer_name</code>, <code>rating</code>, <code>review_title</code>, <code>review_body</code>, and <code>reviewer_email</code>. Files can contain up to 500 reviews (2 MB).</p>
+                <Form method="post" encType="multipart/form-data" className="kr-import-upload">
+                  <input type="hidden" name="intent" value="import-reviews" />
+                  <label className="kr-import-dropzone" htmlFor="review-import-file"><span aria-hidden="true">⇧</span><strong>Choose a CSV file or drop it here</strong><small>CSV format · 2 MB maximum</small><input id="review-import-file" type="file" name="file" accept=".csv,text/csv" required onChange={(event) => setImportFileName(event.currentTarget.files?.[0]?.name || "")} /></label>
+                  {importFileName && <p className="kr-import-filename">Selected: {importFileName}</p>}
+                  <s-button type="submit" variant="primary">Import CSV reviews</s-button>
+                </Form>
+              </section>
+              <section className="kr-email-card">
+                <div className="kr-email-card__heading"><div><h3>Transfer from another KR Reviews store</h3><p>Securely move approved product reviews between two stores where this app is installed.</p></div><span className="kr-settings-status">One-time transfer</span></div>
+                <div className="kr-import-transfer-grid">
+                <div><h4>On the source store</h4><p>Open Settings → Import reviews and generate a one-time transfer code. It expires in 30 minutes and can be used once. Each transfer can include up to 500 approved reviews.</p><Form method="post"><input type="hidden" name="intent" value="create-review-transfer-code" /><s-button type="submit">Generate transfer code</s-button></Form>{result && "transferCode" in result && <div className="kr-import-code"><strong>{result.transferCode}</strong><small>Copy this code into the destination store before it expires.</small></div>}</div>
+                  <div><h4>On the destination store</h4><p>Enter the code from the source store. Products are matched by exact product title; unmatched or ambiguous products are skipped. Reviewer email addresses are not copied.</p><Form method="post"><input type="hidden" name="intent" value="import-kr-reviews" /><label>One-time transfer code<input name="transferCode" autoComplete="off" maxLength={32} minLength={32} required placeholder="32-character code" /></label><s-button type="submit" variant="primary">Import from KR Reviews</s-button></Form></div>
+                </div>
+              </section>
+              {result && "error" in result && <s-banner tone="critical">{result.error}</s-banner>}
+              {result && "success" in result && <s-banner tone="success">{result.success} <Link to="/app/reviews?tab=pending">Open pending reviews</Link></s-banner>}
+            </div>
           ) : panel === "coupons" ? (
             <div className="kr-reward-page">
               <header className="kr-settings-hero kr-settings-hero--reward">
@@ -2779,7 +2985,7 @@ function SettingsContent({
                   <ul>
                     <li>Review management and moderation</li>
                     <li>Customizable storefront review widgets</li>
-                    <li>Coupon and referral reward tools</li>
+                    <li>Coupon reward tools</li>
                     <li>15-day free trial · cancel anytime</li>
                   </ul>
                   {pricingPlanUrl && (

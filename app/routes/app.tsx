@@ -2,6 +2,7 @@ import type {
   HeadersFunction,
   LinksFunction,
   LoaderFunctionArgs,
+  ShouldRevalidateFunctionArgs,
 } from "react-router";
 import adminStylesUrl from "../styles/admin.css?url";
 import { Outlet, useLoaderData, useRouteError } from "react-router";
@@ -21,6 +22,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return { apiKey: process.env.SHOPIFY_API_KEY || "" };
 };
 
+// The shell only supplies a static API key. Child tab/filter changes do not
+// need to authenticate and reload this parent route again.
+export function shouldRevalidate({
+  currentUrl,
+  nextUrl,
+  formMethod,
+  defaultShouldRevalidate,
+}: ShouldRevalidateFunctionArgs) {
+  if (!formMethod && currentUrl.pathname === nextUrl.pathname) return false;
+  return defaultShouldRevalidate;
+}
+
 export default function App() {
   const { apiKey } = useLoaderData<typeof loader>();
 
@@ -28,9 +41,9 @@ export default function App() {
     <AppProvider apiKey={apiKey}>
       <div className="kr-admin-shell">
         <s-app-nav className="kr-admin-nav">
-          <s-link href="/app">Home</s-link>
-          <s-link href="/app/reviews">Reviews</s-link>
-          <s-link href="/app/review-requests">Review requests and emails</s-link>
+          <s-link href="/app/reviews?section=reviews">Reviews</s-link>
+          <s-link href="/app/collect-reviews?tab=overview">Collect Reviews</s-link>
+          <s-link href="/app/settings?panel=review-widget&view=widgets">Widgets</s-link>
           <s-link href="/app/settings">Settings</s-link>
         </s-app-nav>
         <main className="kr-admin-main">

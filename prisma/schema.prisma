@@ -61,6 +61,25 @@ model Review {
   @@index([shop, createdAt])
 }
 
+model CustomerQuestion {
+  id            String    @id @default(cuid())
+  shop          String
+  productId     String
+  productTitle  String?
+  customerName  String
+  customerEmail String?
+  question      String
+  answer        String?
+  status        String    @default("OPEN")
+  answeredAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([shop, status])
+  @@index([shop, productId])
+  @@index([shop, createdAt])
+}
+
 model ReviewRequest {
   id            String    @id @default(cuid())
   shop          String
