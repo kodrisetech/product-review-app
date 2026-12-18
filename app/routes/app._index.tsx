@@ -396,7 +396,7 @@ export default function Index() {
           </s-grid>
           <s-stack direction="inline" gap="base" padding="base">
             <s-button href="/app/reviews">Open review management</s-button>
-            <s-button href="/app/review-requests">Automated review requests</s-button>
+            <s-button href="/app/collect-reviews?tab=overview">Collect reviews</s-button>
           </s-stack>
         </s-section>
       </s-page>
@@ -408,7 +408,7 @@ export default function Index() {
       <s-button slot="primary-action" variant="primary" href="/app/reviews">
         Manage reviews
       </s-button>
-      <s-button slot="secondary-actions" href="/app/review-requests">
+      <s-button slot="secondary-actions" href="/app/reviews?section=requests">
         Review requests
       </s-button>
       <s-section>

@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { getEmailTemplateSettings, sendConfiguredEmail } from "../email-templates.server";
 import { loadRewardSettings } from "../shopper-rewards.server";
 
 const MAX_NAME_LENGTH = 100;
@@ -282,6 +283,17 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const productId = getProductId(url.searchParams.get("productId"));
   if (!productId) return json({ error: "A valid productId is required." }, 400);
+  if (url.searchParams.get("resource") === "questions") {
+    const questionModel = (db as any).customerQuestion;
+    if (!questionModel) return json({ error: "Customer questions are temporarily unavailable. Please try again later." }, 503);
+    const questions = await questionModel.findMany({
+      where: { shop: session.shop, productId, status: "ANSWERED" },
+      select: { id: true, customerName: true, question: true, answer: true, createdAt: true },
+      orderBy: { answeredAt: "desc" },
+      take: 50,
+    });
+    return json({ questions });
+  }
 
   // Older review records may contain Shopify's GID instead of the numeric ID
   // used by Liquid's product.id. Query both representations for compatibility.
@@ -382,6 +394,33 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const input = payload as Record<string, unknown>;
   const productId = getProductId(input.productId);
+  if (input.resource === "question") {
+    const questionModel = (db as any).customerQuestion;
+    if (!questionModel) return json({ error: "Customer questions are temporarily unavailable. Please try again later." }, 503);
+    const customerName = typeof input.customerName === "string" ? input.customerName.trim() : "";
+    const customerEmail = typeof input.customerEmail === "string" ? input.customerEmail.trim() : "";
+    const question = typeof input.question === "string" ? input.question.trim() : "";
+    if (!productId) return json({ error: "A valid productId is required." }, 400);
+    if (!customerName || customerName.length > MAX_NAME_LENGTH) return json({ error: "Enter your name to ask a question." }, 400);
+    if (customerEmail.length > MAX_EMAIL_LENGTH || (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))) return json({ error: "Enter a valid email address." }, 400);
+    if (!question || question.length > 2000) return json({ error: "Question must be between 1 and 2,000 characters." }, 400);
+    const productResponse = await admin.graphql(`#graphql
+      query CustomerQuestionProduct($id: ID!) { product(id: $id) { id title } }
+    `, { variables: { id: `gid://shopify/Product/${productId}` } });
+    const productPayload = await productResponse.json() as { data?: { product?: { title: string } | null } };
+    const product = productPayload.data?.product;
+    if (!productResponse.ok || !product) return json({ error: "Unable to verify this product." }, 400);
+    await questionModel.create({ data: {
+      shop: session.shop,
+      productId,
+      productTitle: product.title,
+      customerName,
+      customerEmail: customerEmail || null,
+      question,
+      status: "OPEN",
+    } });
+    return json({ success: true, message: "Your question was sent to the store. It will appear here after the store replies." }, 201);
+  }
   const reviewerName =
     typeof input.reviewerName === "string" ? input.reviewerName.trim() : "";
   const reviewerEmail =
@@ -511,6 +550,23 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   const reward = await loadRewardSettings(session.shop, "coupon").catch(() => null);
+  if (reviewerEmail) {
+    try {
+      const emailSettings = await getEmailTemplateSettings(session.shop);
+      if (emailSettings.reviewConfirmation) {
+        await sendConfiguredEmail({
+          shop: session.shop,
+          to: reviewerEmail,
+          subject: "We received your review",
+          heading: "Thanks for sharing your experience",
+          message: `Hi ${reviewerName}, we received your review for ${product.title}. It will appear on the store after the merchant approves it.`,
+          idempotencyKey: `review-confirmation-${review.id}`,
+        });
+      }
+    } catch (error) {
+      console.error("Review saved, but the confirmation email could not be sent.", error);
+    }
+  }
   return json(
     {
       success: true,

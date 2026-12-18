@@ -2,6 +2,17 @@
 <section id="kr-faq-{{ block.id }}" class="kr-faq" data-product-id="{{ widget_product.id }}" hidden>
   <h2 class="kr-faq__heading">Frequently asked questions</h2>
   <div class="kr-faq__items"></div>
+  <section class="kr-faq__questions" aria-labelledby="kr-faq-questions-heading-{{ block.id }}">
+    <h3 id="kr-faq-questions-heading-{{ block.id }}">Product questions</h3>
+    <div class="kr-faq__answers" aria-live="polite"></div>
+    <form class="kr-faq__question-form">
+      <label>Your name<input name="customerName" autocomplete="name" maxlength="100" required></label>
+      <label>Email (optional)<input name="customerEmail" type="email" autocomplete="email" maxlength="254"></label>
+      <label>Your question<textarea name="question" rows="3" maxlength="2000" required></textarea></label>
+      <button type="submit">Ask a question</button>
+      <p class="kr-faq__question-message" role="status" aria-live="polite"></p>
+    </form>
+  </section>
 </section>
 
 
