@@ -9,17 +9,26 @@ const extensionDirectory = new URL(
 const sourceDirectory = new URL("app/storefront/", projectDirectory);
 const assetDirectory = new URL("assets/", extensionDirectory);
 
-const [reviewStyles, formStyles, reviewScript] = await Promise.all([
-  readFile(new URL("reviews-display.css", sourceDirectory), "utf8"),
-  readFile(new URL("review-form.css", sourceDirectory), "utf8"),
-  readFile(new URL("reviews-display.js", sourceDirectory), "utf8"),
-]);
+const [reviewStyles, formStyles, reviewScript, carouselScript] =
+  await Promise.all([
+    readFile(new URL("reviews-display.css", sourceDirectory), "utf8"),
+    readFile(new URL("review-form.css", sourceDirectory), "utf8"),
+    readFile(new URL("reviews-display.js", sourceDirectory), "utf8"),
+    readFile(new URL("review-carousel.js", sourceDirectory), "utf8"),
+  ]);
 
-const storefrontScript = await transform(reviewScript, {
-  minify: true,
-  target: "es2020",
-  legalComments: "none",
-});
+const [storefrontScript, carouselBundle] = await Promise.all([
+  transform(reviewScript, {
+    minify: true,
+    target: "es2020",
+    legalComments: "none",
+  }),
+  transform(carouselScript, {
+    minify: true,
+    target: "es2020",
+    legalComments: "none",
+  }),
+]);
 
 await Promise.all([
   writeFile(
@@ -33,5 +42,9 @@ await Promise.all([
   writeFile(
     new URL("reviews-display.js", assetDirectory),
     `${storefrontScript.code}\n`,
+  ),
+  writeFile(
+    new URL("review-carousel.js", assetDirectory),
+    `${carouselBundle.code}\n`,
   ),
 ]);

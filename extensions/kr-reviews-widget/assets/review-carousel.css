@@ -8,6 +8,9 @@
   .kr-review-carousel .kr-review-carousel__date { opacity:.7; font-size:.875rem; }
   .kr-review-carousel .kr-review-carousel__item h3 { margin:0 0 8px; }
   .kr-review-carousel .kr-review-carousel__item p { margin:0; white-space:pre-wrap; }
+  .kr-review-carousel .kr-review-carousel__reply { margin-top:14px; padding:12px 14px; border-radius:8px; background:rgb(0 0 0 / 4%); text-align:left; }
+  .kr-review-carousel .kr-review-carousel__reply span { display:block; margin-bottom:4px; font-size:.85rem; font-weight:650; }
+  .kr-review-carousel .kr-review-carousel__reply p { margin:0; white-space:pre-wrap; }
   .kr-review-carousel .kr-review-carousel__quote { width:100%; margin:20px auto; padding:clamp(24px,5vw,56px); box-sizing:border-box; border-radius:18px; background:var(--kr-review-card-colour,#f5f7f6); text-align:center; }
   .kr-review-carousel .kr-review-carousel__quote .kr-review-carousel__stars { font-size:1.25rem; }
   .kr-review-carousel .kr-review-carousel__quote h3 { margin:12px 0; font-size:clamp(1.35rem,3vw,2rem); }

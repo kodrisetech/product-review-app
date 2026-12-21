@@ -17,11 +17,37 @@
   data-summary="{{ 'reviews.summary' | t: rating: '__RATING__', count: '__COUNT__' | escape }}"
   data-summary-one="{{ 'reviews.summary_one' | t: rating: '__RATING__' | escape }}"
   data-rating-label="{{ 'reviews.rating_label' | t: rating: '__RATING__' | escape }}"
+  data-shop-name="{{ shop.name | escape }}"
 >
-  <h2 class="kr-reviews__heading">{{ 'reviews.heading' | t }}</h2>
+  <div class="kr-reviews__top">
+    <div class="kr-reviews__title-row">
+      <h2 class="kr-reviews__heading">{{ 'reviews.heading' | t }}</h2>
+      <span class="kr-reviews__total" hidden></span>
+    </div>
+    <div class="kr-reviews__filters" hidden>
+      <button class="is-active" type="button" data-filter="all">All reviews</button>
+      <button type="button" data-filter="media">With media</button>
+      <button class="is-star" type="button" data-filter="star" hidden></button>
+    </div>
+  </div>
   <p class="kr-reviews__intro"></p>
   <p class="kr-reviews__summary" aria-live="polite">{{ 'reviews.loading' | t }}</p>
+  <div class="kr-reviews__bento" hidden>
+    <div class="kr-reviews__score">
+      <p class="kr-reviews__score-top"><strong></strong><span>out of 5</span></p>
+      <div class="kr-reviews__score-stars"></div>
+      <p class="kr-reviews__based"></p>
+    </div>
+    <div class="kr-reviews__customer-media">
+      <div class="kr-reviews__media-head"><span>Customer media</span><span></span></div>
+      <div class="kr-reviews__gallery"></div>
+    </div>
+  </div>
   <div class="kr-reviews__rating-breakdown" hidden role="group" aria-label="Ratings by star"></div>
+  <div class="kr-reviews__proof" hidden>
+    <div class="kr-reviews__faces"></div>
+    <p class="kr-reviews__proof-text"></p>
+  </div>
   <button class="kr-reviews__write" type="button">Write a review</button>
   <p class="kr-reviews__write-message" role="status" aria-live="polite"></p>
   <div class="kr-reviews__list" aria-busy="true"></div>

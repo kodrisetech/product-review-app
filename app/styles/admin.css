@@ -727,6 +727,19 @@ button.kr-widget-choice {
 .kr-widget-preview--card article {
   box-shadow: 0 5px 16px #20222314;
 }
+.kr-widget-preview--card .kr-widget-preview__stars {
+  font-size: 1.55rem;
+  letter-spacing: 2px;
+}
+.kr-widget-preview--card .kr-widget-preview__profile strong {
+  font-size: 1.125rem;
+}
+.kr-widget-preview--card article h3 {
+  font-size: 1.25rem;
+}
+.kr-widget-preview--card article p {
+  font-size: 1.125rem;
+}
 .kr-widget-preview--minimal article {
   border-color: transparent !important;
   border-bottom-color: #dfe3e8 !important;

@@ -870,6 +870,51 @@ function SettingsContent({
       body: "Comfortable, well made, and easy to use. The colours look just like the photos.",
     },
   ];
+  const cardPreviewReviews = [
+    ...sampleReviews,
+    {
+      name: "Avery L.",
+      date: "October 9, 2026",
+      rating: 5,
+      title: "Worth it",
+      body: "Exactly what I wanted, and the quality holds up after daily use.",
+    },
+    {
+      name: "Sam P.",
+      date: "October 4, 2026",
+      rating: 5,
+      title: "Would buy again",
+      body: "Clear photos, fast delivery, and it looks just as good in person.",
+    },
+    {
+      name: "Riley M.",
+      date: "September 28, 2026",
+      rating: 4,
+      title: "Solid pick",
+      body: "Nice finish and easy to use. Happy with this one.",
+    },
+    {
+      name: "Casey N.",
+      date: "September 21, 2026",
+      rating: 5,
+      title: "Just right",
+      body: "Comfortable from day one and it matches the description.",
+    },
+    {
+      name: "Noah T.",
+      date: "September 16, 2026",
+      rating: 4,
+      title: "Glad I ordered it",
+      body: "Well made, simple to use, and it arrived in good shape.",
+    },
+    {
+      name: "Quinn D.",
+      date: "September 11, 2026",
+      rating: 5,
+      title: "A favourite",
+      body: "The details are careful and it has become the one I reach for.",
+    },
+  ];
   const editingLayout = draft.layout.toLowerCase();
 
   return (
@@ -1368,14 +1413,25 @@ function SettingsContent({
                           style={
                             draft.layout === "CARD"
                               ? {
-                                  gridTemplateColumns: `repeat(${Number(appearanceValues.gridColumns || appearances.reviewGrid.columns)}, minmax(0, 1fr))`,
-                                  maxHeight: `${Number(appearanceValues.gridRows || appearances.reviewGrid.rows) * 230}px`,
-                                  overflowY: "auto",
+                                  gridTemplateColumns: `repeat(${Number(appearanceValues.gridColumns || appearances.reviewGrid.columns) || 3}, minmax(0, 1fr))`,
                                 }
                               : undefined
                           }
                         >
-                          {sampleReviews.map((review) => (
+                          {(draft.layout === "CARD"
+                            ? cardPreviewReviews.slice(
+                                0,
+                                (Number(
+                                  appearanceValues.gridColumns ||
+                                    appearances.reviewGrid.columns,
+                                ) || 3) *
+                                  (Number(
+                                    appearanceValues.gridRows ||
+                                      appearances.reviewGrid.rows,
+                                  ) || 2),
+                              )
+                            : sampleReviews
+                          ).map((review) => (
                             <article
                               key={review.name}
                               style={{

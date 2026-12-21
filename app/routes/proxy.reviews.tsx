@@ -302,6 +302,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
           topic: true,
           body: true,
           mediaUrls: true,
+          reply: true,
           verifiedPurchase: true,
           createdAt: true,
         },
