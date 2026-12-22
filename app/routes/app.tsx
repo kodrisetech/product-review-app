@@ -29,7 +29,7 @@ export default function App() {
     <AppProvider apiKey={apiKey}>
       <div className="kr-admin-shell">
         {!popup && (
-          <s-app-nav className="kr-admin-nav">
+          <s-app-nav>
             <s-link href="/app">Home</s-link>
             <s-link href="/app/reviews">Reviews</s-link>
             <s-link href="/app/review-requests">

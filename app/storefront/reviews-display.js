@@ -12,7 +12,7 @@
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'kr-review-lightbox__close';
-    close.setAttribute('aria-label', 'Close video');
+    close.setAttribute('aria-label', 'Close media');
     close.textContent = '×';
     const player = document.createElement(isVideo ? 'video' : 'img');
     player.src = url;
@@ -173,10 +173,12 @@ if (!root || root.dataset.initialized === 'true') return;
         }
 
         const layoutName = String(widgetSettings.layout || 'STANDARD').toUpperCase();
-        const board = layoutName !== 'CAROUSEL' && layoutName !== 'MINIMAL';
+        const board = layoutName === 'STANDARD';
+        const grid = layoutName === 'CARD';
         const galleryItems = [];
         const addMedia = (parent, url, isVideo) => {
           const button = makeElement('button', isVideo ? 'kr-review__video' : 'kr-review__photo');
+          button.setAttribute('aria-label', isVideo ? 'Play review video' : 'View review photo');
           button.type = 'button';
           if (isVideo) {
             const video = makeElement('video');
@@ -213,6 +215,7 @@ if (!root || root.dataset.initialized === 'true') return;
           let mediaUrls = [];
           try { mediaUrls = JSON.parse(review.mediaUrls || '[]'); } catch { mediaUrls = []; }
           const media = makeElement('div', 'kr-review__media');
+          if (!Array.isArray(mediaUrls)) mediaUrls = [];
           mediaUrls.forEach((url) => {
             if (typeof url !== 'string') return;
             const isVideo = url.startsWith('data:video/mp4') || url.startsWith('data:video/webm');
@@ -227,9 +230,34 @@ if (!root || root.dataset.initialized === 'true') return;
           const head = makeElement('div', 'kr-review__head');
           head.append(profile, reviewStars);
           article.append(head);
-          if (!board) article.append(title);
-          article.append(body);
-          if (media.childElementCount) article.append(media);
+          if (!board && !grid) article.append(title);
+          if (grid) {
+            const content = makeElement('div', 'kr-review__content');
+            content.append(title, body);
+            article.append(content);
+            const characters = Array.from(review.body || '');
+            const limit = 160;
+            if (characters.length > limit) {
+              const excerpt = characters.slice(0, limit).join('').trimEnd() + '…';
+              body.textContent = excerpt;
+              const toggle = makeElement('button', 'kr-review__more', 'Read More');
+              toggle.type = 'button';
+              toggle.setAttribute('aria-expanded', 'false');
+              toggle.addEventListener('click', () => {
+                const expand = toggle.getAttribute('aria-expanded') === 'false';
+                toggle.setAttribute('aria-expanded', String(expand));
+                toggle.textContent = expand ? 'Read Less' : 'Read More';
+                body.textContent = expand ? review.body : excerpt;
+                content.scrollTop = 0;
+              });
+              article.append(toggle);
+            }
+            if (!media.childElementCount) media.append(makeElement('span', 'kr-review__placeholder', 'No Media Uploaded'));
+            article.append(media);
+          } else {
+            article.append(body);
+            if (media.childElementCount) article.append(media);
+          }
           if (meta.childElementCount) article.append(meta);
           const replyText = typeof review.reply === 'string' ? review.reply.trim() : '';
           if (replyText) {
@@ -238,7 +266,7 @@ if (!root || root.dataset.initialized === 'true') return;
               makeElement('span', 'kr-review__reply-label', 'Store reply'),
               makeElement('p', 'kr-review__reply-body', replyText),
             );
-            article.append(reply);
+            (article.querySelector('.kr-review__content') || article).append(reply);
           }
           list.append(article);
         });
@@ -290,6 +318,41 @@ if (!root || root.dataset.initialized === 'true') return;
             row.addEventListener('click', () => { const value = Number(row.dataset.star); starFilter = starFilter === value ? 0 : value; apply(); });
           });
         }
+        if (grid) {
+          const settings = result.widgetAppearances?.reviewGrid;
+          const rows = Math.min(4, Math.max(1, parseInt(settings?.rows, 10) || 2));
+          const columns = Math.min(4, Math.max(1, parseInt(settings?.columns, 10) || 3));
+          const cards = [...list.children];
+          const controls = root.querySelector('.kr-reviews__carousel-controls');
+          const previous = makeElement('button', '', 'Previous');
+          const next = makeElement('button', '', 'Next');
+          previous.type = next.type = 'button';
+          const status = makeElement('span');
+          status.setAttribute('aria-live', 'polite');
+          controls.setAttribute('aria-label', 'Review pages');
+          controls.replaceChildren(previous, status, next);
+          let start = 0;
+          let size = 0;
+          const showPage = (index) => {
+            start = Math.floor(index / size) * size;
+            cards.forEach((card, i) => { card.hidden = i < start || i >= start + size; });
+            previous.disabled = start === 0;
+            next.disabled = start + size >= cards.length;
+            status.textContent = (1 + start / size) + ' / ' + Math.ceil(cards.length / size);
+            controls.hidden = cards.length <= size;
+          };
+          previous.onclick = () => showPage(start - size);
+          next.onclick = () => showPage(start + size);
+          const resize = () => {
+            const count = Math.min(columns, Math.max(1, Math.floor((list.clientWidth + 16) / 256)));
+            if (size === rows * count) return;
+            list.style.setProperty('--kr-review-grid-columns', count);
+            size = rows * count;
+            showPage(start);
+          };
+          resize();
+          new ResizeObserver(resize).observe(list);
+        }
         if (layoutName === 'CAROUSEL' && list.children.length > 1) {
           const controls = root.querySelector('.kr-reviews__carousel-controls');
           const navigation = result.widgetAppearances?.reviewCarousel?.navigation === 'dots' ? 'dots' : 'arrows';
@@ -298,7 +361,11 @@ if (!root || root.dataset.initialized === 'true') return;
           if (navigation === 'dots') {
             const dots = cards.map((card, index) => {
               const dot = makeElement('button'); dot.type = 'button'; dot.dataset.dot = 'true'; dot.setAttribute('aria-label', `Go to review ${index + 1}`); dot.setAttribute('aria-current', index === 0 ? 'true' : 'false');
-              dot.addEventListener('click', () => { list.scrollTo({ left: card.offsetLeft, behavior: 'smooth' }); }); controls.append(dot); return dot;
+              dot.addEventListener('click', () => { list.scrollTo({ left: card.offsetLeft - cards[0].offsetLeft, behavior: 'smooth' }); }); controls.append(dot); return dot;
+            });
+            list.addEventListener('scroll', () => {
+              const active = Math.round(list.scrollLeft / (cards[1].offsetLeft - cards[0].offsetLeft));
+              dots.forEach((dot, i) => dot.setAttribute('aria-current', String(i === active)));
             });
           } else {
             [[-1, 'Previous', '←'], [1, 'Next', '→']].forEach(([direction, label, glyph]) => { const button = makeElement('button', '', glyph); button.type = 'button'; button.setAttribute('aria-label', label); button.addEventListener('click', () => { const card = cards[0]; list.scrollBy({ left: Number(direction) * card.offsetWidth, behavior: 'smooth' }); }); controls.append(button); });
