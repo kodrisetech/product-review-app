@@ -343,7 +343,7 @@ export default function ReviewRequestsPage() {
           </s-box>
         </s-stack>
       </s-section>
-      <s-section heading="Request settings">
+      <s-section id="request-settings" heading="Request settings">
         <s-banner tone={settings.enabled ? "success" : "info"}>
           {settings.enabled
             ? "Automation is enabled for eligible fulfilled orders."
