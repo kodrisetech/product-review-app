@@ -1,6 +1,8 @@
 import {
   Form,
+  Link,
   redirect,
+  useActionData,
   useLoaderData,
   useNavigate,
   useSubmit,
@@ -10,6 +12,7 @@ import { useRef, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { getEmailTemplateSettings, sendConfiguredEmail } from "../email-templates.server";
 
 const PAGE_SIZE = 25;
 const STATUS_VALUES = ["PENDING", "APPROVED", "REJECTED", "SPAM", "ARCHIVED"];
@@ -94,14 +97,28 @@ function getWhere(shop: string, params: URLSearchParams) {
 export async function loader({ request }: LoaderFunctionArgs) {
   const { session } = await authenticate.admin(request);
   const url = new URL(request.url);
+  const section = ["reviews", "requests", "questions"].includes(url.searchParams.get("section") || "")
+    ? url.searchParams.get("section")!
+    : "reviews";
+  const questionTab = ["all", "open", "answered"].includes(url.searchParams.get("qstatus") || "")
+    ? url.searchParams.get("qstatus")!
+    : "all";
+  const questionStatusFilter = questionTab === "all" ? { in: ["OPEN", "ANSWERED"] } : questionTab.toUpperCase();
   const where = getWhere(session.shop, url.searchParams);
   const requestedPage = Number(url.searchParams.get("page"));
   const safePage =
     Number.isSafeInteger(requestedPage) && requestedPage > 0
       ? requestedPage
       : 1;
-  const [filteredCount, total, pending, approved, rating, topics, reviews] =
-    await Promise.all([
+  let filteredCount = 0;
+  let total = 0;
+  let pending = 0;
+  let approved = 0;
+  let averageRating = 0;
+  let topics: string[] = [];
+  let reviews: Awaited<ReturnType<typeof db.review.findMany>> = [];
+  if (section === "reviews") {
+    const [count, allCount, pendingCount, approvedCount, rating, topicRows, reviewRows] = await Promise.all([
       db.review.count({ where }),
       db.review.count({ where: { shop: session.shop } }),
       db.review.count({ where: { shop: session.shop, status: "PENDING" } }),
@@ -122,13 +139,54 @@ export async function loader({ request }: LoaderFunctionArgs) {
         take: PAGE_SIZE,
       }),
     ]);
+    filteredCount = count;
+    total = allCount;
+    pending = pendingCount;
+    approved = approvedCount;
+    averageRating = rating._avg.rating ?? 0;
+    topics = topicRows.map((item) => item.topic).filter((topic): topic is string => Boolean(topic));
+    reviews = reviewRows;
+  }
+  let requestStats = { total: 0, queued: 0, scheduled: 0, sent: 0, failed: 0 };
+  let requestItems: Awaited<ReturnType<typeof db.reviewRequest.findMany>> = [];
+  if (section === "requests") {
+    const now = new Date();
+    const [requestTotal, requestQueued, requestScheduled, requestSent, requestFailed, requestRows] = await Promise.all([
+      db.reviewRequest.count({ where: { shop: session.shop } }),
+      db.reviewRequest.count({ where: { shop: session.shop, status: "QUEUED" } }),
+      db.reviewRequest.count({ where: { shop: session.shop, status: "QUEUED", scheduledAt: { gt: now } } }),
+      db.reviewRequest.count({ where: { shop: session.shop, status: "SENT" } }),
+      db.reviewRequest.count({ where: { shop: session.shop, status: "FAILED" } }),
+      db.reviewRequest.findMany({ where: { shop: session.shop }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 }),
+    ]);
+    requestStats = { total: requestTotal, queued: requestQueued, scheduled: requestScheduled, sent: requestSent, failed: requestFailed };
+    requestItems = requestRows;
+  }
+  let questions: any[] = [];
+  let questionsOpen = 0;
+  let questionsAnswered = 0;
+  if (section === "questions") {
+    const questionModel = (db as any).customerQuestion;
+    if (!questionModel) {
+      throw new Response("Customer Questions needs the current Prisma Client. Stop the dev server, run `npx prisma generate`, and restart it.", { status: 503 });
+    }
+    [questions, questionsOpen, questionsAnswered] = await Promise.all([
+      questionModel.findMany({ where: { shop: session.shop, status: questionStatusFilter }, orderBy: { createdAt: "desc" }, take: 100 }),
+      questionModel.count({ where: { shop: session.shop, status: "OPEN" } }),
+      questionModel.count({ where: { shop: session.shop, status: "ANSWERED" } }),
+    ]);
+  }
   const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
   const page = Math.min(safePage, totalPages);
   return {
+    section,
+    questionStatus: questionTab,
+    questions,
+    questionCounts: { open: questionsOpen, answered: questionsAnswered },
+    requestStats,
+    requestItems,
     reviews,
-    topics: topics
-      .map((item) => item.topic)
-      .filter((topic): topic is string => Boolean(topic)),
+    topics,
     filters: {
       tab: url.searchParams.get("tab") || "all",
       q: url.searchParams.get("q")?.trim() || "",
@@ -159,7 +217,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     },
     returnTo: `${url.pathname}${url.search}`,
     pagination: { page, totalPages, filteredCount },
-    stats: { total, pending, approved, averageRating: rating._avg.rating ?? 0 },
+    stats: { total, pending, approved, averageRating },
   };
 }
 
@@ -171,6 +229,45 @@ export async function action({ request }: ActionFunctionArgs) {
     typeof data.get("returnTo") === "string"
       ? String(data.get("returnTo"))
       : "/app/reviews";
+
+  if (intent === "answer-question") {
+    const questionModel = (db as any).customerQuestion;
+    if (!questionModel) throw new Response("Customer Questions needs the current Prisma Client. Run `npx prisma generate` and restart the app.", { status: 503 });
+    const questionId = String(data.get("questionId") || "");
+    const answer = String(data.get("answer") || "").trim();
+    if (!questionId || !answer || answer.length > 5000) return { questionError: "Enter an answer up to 5,000 characters." };
+    const result = await questionModel.updateMany({
+      where: { id: questionId, shop: session.shop, status: { not: "HIDDEN" } },
+      data: { answer, status: "ANSWERED", answeredAt: new Date() },
+    });
+    if (!result.count) return { questionError: "Question not found." };
+    return redirect(returnTo);
+  }
+
+  if (intent === "retry-request") {
+    const requestId = String(data.get("requestId") || "");
+    const settings = await db.reviewRequestSettings.findUnique({ where: { shop: session.shop } });
+    if (!settings?.enabled) return { requestError: "Enable automated review requests before retrying." };
+    const result = await db.reviewRequest.updateMany({
+      where: { id: requestId, shop: session.shop, status: "FAILED", productHandle: { not: null } },
+      data: { status: "QUEUED", scheduledAt: new Date(), lastError: null },
+    });
+    return result.count ? redirect(returnTo) : { requestError: "This request cannot be retried." };
+  }
+
+  if (intent === "reopen-question" || intent === "hide-question") {
+    const questionModel = (db as any).customerQuestion;
+    if (!questionModel) throw new Response("Customer Questions needs the current Prisma Client. Run `npx prisma generate` and restart the app.", { status: 503 });
+    const questionId = String(data.get("questionId") || "");
+    if (!questionId) throw new Response("Question not found.", { status: 404 });
+    await questionModel.updateMany({
+      where: { id: questionId, shop: session.shop },
+      data: intent === "hide-question"
+        ? { status: "HIDDEN" }
+        : { status: "OPEN", answer: null, answeredAt: null },
+    });
+    return redirect(returnTo);
+  }
 
   if (intent === "reply") {
     const reviewId = data.get("reviewId");
@@ -185,10 +282,32 @@ export async function action({ request }: ActionFunctionArgs) {
         status: 400,
       });
     }
+    const review = await db.review.findFirst({
+      where: { id: reviewId, shop: session.shop },
+      select: { id: true, reviewerEmail: true, reviewerName: true, productTitle: true },
+    });
+    if (!review) throw new Response("Review not found.", { status: 404 });
     await db.review.updateMany({
       where: { id: reviewId, shop: session.shop },
       data: { reply: reply.trim() },
     });
+    if (review.reviewerEmail) {
+      try {
+        const emailSettings = await getEmailTemplateSettings(session.shop);
+        if (emailSettings.replyNotification) {
+          await sendConfiguredEmail({
+            shop: session.shop,
+            to: review.reviewerEmail,
+            subject: "The store replied to your review",
+            heading: "There’s a reply to your review",
+            message: `Hi ${review.reviewerName}, the store replied to your review${review.productTitle ? ` about ${review.productTitle}` : ""}: ${reply.trim()}`,
+            idempotencyKey: `review-reply-${review.id}-${Date.now()}`,
+          });
+        }
+      } catch (error) {
+        console.error("Review reply saved, but the notification email could not be sent.", error);
+      }
+    }
     return redirect(returnTo);
   }
 
@@ -247,9 +366,10 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function ReviewsPage() {
-  const { reviews, filters, pagination, stats, topics, returnTo } =
+  const { reviews, filters, pagination, stats, topics, returnTo, section, questionStatus, questions, questionCounts, requestStats, requestItems } =
     useLoaderData<typeof loader>();
   const [selected, setSelected] = useState<string[]>([]);
+  const actionData = useActionData<typeof action>();
   const filtersForm = useRef<HTMLFormElement>(null);
   const submit = useSubmit();
   const navigate = useNavigate();
@@ -340,9 +460,13 @@ export default function ReviewsPage() {
 
   return (
     <s-page heading="Reviews" inlineSize="large">
-      <s-button slot="primary-action" href="/app">
-        Dashboard
-      </s-button>
+      <nav className="kr-page-tabs" aria-label="Reviews sections">
+        <Link prefetch="intent" className={section === "reviews" ? "is-active" : ""} to="/app/reviews?section=reviews">Reviews</Link>
+        <Link prefetch="intent" className={section === "requests" ? "is-active" : ""} to="/app/reviews?section=requests">Review requests</Link>
+        <Link prefetch="intent" className={section === "questions" ? "is-active" : ""} to="/app/reviews?section=questions">Customer questions</Link>
+      </nav>
+      {section === "reviews" && (
+      <>
       <s-section>
         <s-stack direction="inline" gap="base">
           <s-box border="base" padding="base" borderRadius="base">
@@ -366,17 +490,14 @@ export default function ReviewsPage() {
       <s-section>
         <s-stack direction="inline" gap="small">
           {tabs.map(([label, tab]) => (
-            <s-button
+            <Link
               key={tab}
-              href={tabHref(tab)}
-              variant={
-                filters.tab === tab || (!filters.tab && tab === "all")
-                  ? "primary"
-                  : "secondary"
-              }
+              prefetch="intent"
+              to={tabHref(tab)}
+              className={`kr-filter-tab${filters.tab === tab || (!filters.tab && tab === "all") ? " is-active" : ""}`}
             >
               {label}
-            </s-button>
+            </Link>
           ))}
         </s-stack>
         <s-box padding="base" background="subdued" borderRadius="base">
@@ -905,6 +1026,55 @@ export default function ReviewsPage() {
           </s-button>
         </s-stack>
       </s-section>
+      </>
+      )}
+      {section === "requests" && (
+        <>
+          {actionData && "requestError" in actionData && <s-banner tone="critical">{actionData.requestError}</s-banner>}
+          <s-section heading="Review request analytics">
+            <div className="kr-request-analytics-grid">
+              <article><span>Product line items</span><strong>{requestStats.total}</strong></article>
+              <article><span>Pending</span><strong>{requestStats.queued}</strong><small>Waiting to be scheduled: 0</small></article>
+              <article><span>Scheduled</span><strong>{requestStats.scheduled}</strong><small>Queued for a future send time</small></article>
+              <article><span>Sent</span><strong>{requestStats.sent}</strong><small>Accepted by Resend</small></article>
+              <article><span>Not sent</span><strong>{requestStats.failed}</strong><small>Failed: {requestStats.failed} · Skipped: not tracked</small></article>
+              <article><span>Reviews collected</span><strong>—</strong><small>Request attribution is not available yet</small></article>
+            </div>
+            <div className="kr-request-delivery-note"><strong>Email delivery detail</strong><span>Delivered and not delivered events are not tracked yet. “Sent” means Resend accepted the message.</span></div>
+            <div className="kr-request-analytics-actions"><Link className="kr-collect-action kr-collect-action--primary" to="/app/collect-reviews?tab=scheduling">Manage scheduling</Link><Link className="kr-collect-action" to="/app/collect-reviews?tab=email">Send a review request</Link></div>
+          </s-section>
+          <s-section heading="Recent requests">
+            {requestItems.length === 0 ? <s-paragraph>Requests will appear here after a fulfilled order is queued or you send a manual email request.</s-paragraph> : (
+              <div className="kr-review-request-table-wrap"><table className="kr-review-request-table"><thead><tr><th>Product</th><th>Customer</th><th>Order</th><th>Scheduled</th><th>Status</th><th>Action</th></tr></thead><tbody>
+                {requestItems.map((item) => <tr key={item.id}><td>{item.productTitle}</td><td>{item.customerName || "Customer"}<small>{item.customerEmail}</small></td><td>{item.orderId.startsWith("MANUAL-") ? "Manual request" : item.orderId}</td><td>{new Date(item.scheduledAt).toLocaleString()}</td><td><s-badge tone={item.status === "SENT" ? "success" : item.status === "FAILED" ? "critical" : "info"}>{item.status === "SENT" ? "Accepted by Resend" : item.status === "FAILED" ? "Failed to send" : "Scheduled"}</s-badge>{item.lastError && <small className="kr-request-error">{item.lastError}</small>}</td><td>{item.status === "FAILED" && <Form method="post"><input type="hidden" name="intent" value="retry-request" /><input type="hidden" name="requestId" value={item.id} /><input type="hidden" name="returnTo" value={returnTo} /><s-button type="submit">Retry</s-button></Form>}</td></tr>)}
+              </tbody></table></div>
+            )}
+          </s-section>
+        </>
+      )}
+      {section === "questions" && (
+        <>
+          {actionData && "questionError" in actionData && <s-banner tone="critical">{actionData.questionError}</s-banner>}
+          <s-section>
+            <s-stack direction="inline" gap="small">
+              <Link prefetch="intent" className={`kr-filter-tab${questionStatus === "all" ? " is-active" : ""}`} to="/app/reviews?section=questions&qstatus=all">All ({questionCounts.open + questionCounts.answered})</Link>
+              <Link prefetch="intent" className={`kr-filter-tab${questionStatus === "open" ? " is-active" : ""}`} to="/app/reviews?section=questions&qstatus=open">Without answer ({questionCounts.open})</Link>
+              <Link prefetch="intent" className={`kr-filter-tab${questionStatus === "answered" ? " is-active" : ""}`} to="/app/reviews?section=questions&qstatus=answered">Answered ({questionCounts.answered})</Link>
+            </s-stack>
+          </s-section>
+          <s-section heading={questionStatus === "answered" ? "Answered questions" : questionStatus === "open" ? "Questions needing an answer" : "All customer questions"}>
+            {questions.length === 0 ? <s-box padding="large"><s-heading>{questionStatus === "answered" ? "No answered questions yet" : questionStatus === "open" ? "No open questions" : "No questions yet"}</s-heading><s-text>Questions submitted from the Product FAQ block will appear here.</s-text></s-box> : (
+              <div className="kr-question-list">
+                {questions.map((question) => <article className="kr-question-card" key={question.id}>
+                  <header><div><strong>{question.customerName}</strong><small>{question.customerEmail || "No email provided"} · {new Date(question.createdAt).toLocaleDateString()}</small></div><s-badge tone={question.status === "ANSWERED" ? "success" : "warning"}>{question.status === "ANSWERED" ? "Answered" : "Open"}</s-badge></header>
+                  <p className="kr-question-card__product">{question.productTitle || "Product"}</p><p className="kr-question-card__question">{question.question}</p>
+                  {question.status === "ANSWERED" ? <><p className="kr-question-card__answer"><strong>Your answer</strong>{question.answer}</p><Form method="post"><input type="hidden" name="intent" value="reopen-question" /><input type="hidden" name="questionId" value={question.id} /><input type="hidden" name="returnTo" value={returnTo} /><s-button>Reopen question</s-button></Form></> : <><Form method="post" className="kr-question-answer-form"><input type="hidden" name="intent" value="answer-question" /><input type="hidden" name="questionId" value={question.id} /><input type="hidden" name="returnTo" value={returnTo} /><label>Answer<textarea name="answer" rows={3} maxLength={5000} required placeholder="Write a helpful answer for the shopper" /></label><s-button type="submit" variant="primary">Post answer</s-button></Form><Form method="post"><input type="hidden" name="intent" value="hide-question" /><input type="hidden" name="questionId" value={question.id} /><input type="hidden" name="returnTo" value={returnTo} /><s-button type="submit">Hide question</s-button></Form></>}
+                </article>)}
+              </div>
+            )}
+          </s-section>
+        </>
+      )}
     </s-page>
   );
 }
