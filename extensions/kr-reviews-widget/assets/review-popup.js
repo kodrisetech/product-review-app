@@ -23,7 +23,8 @@
         root.style.setProperty(placement === 'left' ? 'right' : 'left', 'auto', 'important');
         root.querySelector('.kr-review-popup__heading').textContent = appearance.heading || 'Loved by our customers';
         const stars = root.querySelector('.kr-review-popup__stars');
-        stars.textContent = '★'.repeat(review.rating) + '☆'.repeat(5 - review.rating);
+        const icon = result.widgetAppearances?.branding?.ratingIcon === 'heart' ? ['♥', '♡'] : ['★', '☆'];
+        stars.textContent = icon[0].repeat(review.rating) + icon[1].repeat(5 - review.rating);
         stars.setAttribute('aria-label', `${review.rating} out of 5 stars`);
         root.querySelector('.kr-review-popup__body').textContent = review.body;
         root.querySelector('.kr-review-popup__author').textContent = `— ${review.reviewerName || 'Anonymous'}`;

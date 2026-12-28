@@ -10,13 +10,14 @@
   .then((response) => response.json())
   .then((data) => {
    const appearance = data.widgetAppearances?.summary || {};
+   const icon = data.widgetAppearances?.branding?.ratingIcon === 'heart' ? ['♥', '♡'] : ['★', '☆'];
    if (appearance.plan === 'PAID' || !data.reviewCount || !data.aiReviewSummary) return;
    root.style.setProperty('--kr-summary-text', appearance.textColor || '#202223');
    root.style.setProperty('--kr-summary-card', appearance.cardColor || '#fff');
    root.querySelector('.kr-ai-summary__heading').textContent = appearance.heading || 'What shoppers are saying';
    const average = Number(data.averageRating || 0).toFixed(1);
    const rating = root.querySelector('.kr-ai-summary__rating');
-   rating.textContent = `${'★'.repeat(Math.round(Number(average)))}${'☆'.repeat(5-Math.round(Number(average)))}  ${average} out of 5`;
+   rating.textContent = `${icon[0].repeat(Math.round(Number(average)))}${icon[1].repeat(5-Math.round(Number(average)))}  ${average} out of 5`;
    rating.style.color = appearance.starColor || '#F5A623';
    root.querySelector('.kr-ai-summary__text').textContent = data.aiReviewSummary;
    root.querySelector('.kr-ai-summary__source').textContent = `Based on ${data.reviewCount} approved ${data.reviewCount === 1 ? 'review' : 'reviews'}`;

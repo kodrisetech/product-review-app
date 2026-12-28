@@ -1,5 +1,5 @@
 {% assign review_product = block.settings.product | default: product %}
-{% render 'review-form', form_id: block.id, form_product: review_product %}
+{% render 'review-form', form_id: block.id, form_product: review_product, form_review_type: block.settings.review_type %}
 
 {% schema %}
 {
@@ -7,7 +7,11 @@
   "target": "content",
   "stylesheet": "review-form.css",
   "settings": [
-    { "type": "product", "id": "product", "label": "Product", "autofill": true }
+    { "type": "product", "id": "product", "label": "Product", "autofill": true },
+    { "type": "select", "id": "review_type", "label": "Review type", "default": "PRODUCT", "options": [
+      { "value": "PRODUCT", "label": "Product review" },
+      { "value": "STORE", "label": "Store review" }
+    ] }
   ]
 }
 {% endschema %}

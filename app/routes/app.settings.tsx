@@ -14,29 +14,13 @@ import { apiKey, authenticate } from "../shopify.server";
 import { previewAssets } from "../review-preview.server";
 import { ReviewPreview } from "../ReviewPreview";
 import db from "../db.server";
+import { EMAIL_TEMPLATE_DEFAULTS, EMAIL_TEMPLATE_KEYS } from "../email-templates.server";
 import {
   loadRewardSettings,
   saveRewardSettings,
 } from "../shopper-rewards.server";
 
 const IMPORT_LIMIT = 500;
-const EMAIL_TEMPLATE_DEFAULTS = {
-  requestSubject: "How are you enjoying {{ product_title }}?",
-  requestHeading: "How was your purchase?",
-  requestMessage: "We hope you’re enjoying {{ product_title }}. Would you take a moment to share your rating and review?",
-  requestButton: "Rate and review",
-  storeReviewFallback: true,
-  smartStyling: true,
-  smartEmailTemplate: true,
-  reviewConfirmation: true,
-  replyNotification: true,
-  mediaReminder: false,
-  qaNotification: true,
-  couponEmail: false,
-  couponReminder: false,
-  referralEmail: false,
-  referralReminder: false,
-};
 const DEFAULT_WIDGET_SETTINGS = {
   layout: "STANDARD",
   accentColor: "#008060",
@@ -149,6 +133,9 @@ const WIDGET_TYPES = [
 ] as const;
 const WIDGET_CARD_TYPES = [WIDGET_TYPES[0], ["star-badge", "Star rating badge"] as const, ...WIDGET_TYPES.slice(1)];
 const EXTRA_PANELS = [
+  ["branding", "Branding"],
+  ["language", "Language"],
+  ["integrations", "Integrations"],
   ["email-templates", "Email templates"],
   ["star-badge", "Star rating badge"],
   ["coupons", "Coupon rewards"],
@@ -159,6 +146,35 @@ const PANEL_IDS: Set<string> = new Set([
   ...WIDGET_TYPES.map(([id]) => id),
   ...EXTRA_PANELS.map(([id]) => id),
 ]);
+const INTEGRATION_DETAILS = {
+  pushowl: {
+    name: "PushOwl",
+    logo: "https://cdn.shopify.com/app-store/listing_images/62a4f829cd277d0296259f678226ae19/icon/CMTe68iT-5EDEAE=.png",
+    uses: ["Email", "WhatsApp", "SMS", "Push"],
+    description: "Send review requests via push notifications.",
+    setupUrl: "https://apps.shopify.com/pushowl",
+    learnUrl: "https://help.judge.me/en/articles/8330548-leveraging-pushowl-for-review-request-notifications",
+    settingLabel: "Enable PushOwl Notifications",
+  },
+  klaviyo: {
+    name: "Klaviyo",
+    logo: "https://cdn.shopify.com/app-store/listing_images/5edd9000b933a8fa88c152d1e498531f/icon/CP6B2OOv3PYCEAE=.png",
+    uses: ["Email", "WhatsApp", "SMS", "Push"],
+    description: "Use Klaviyo flows to send review invitations through your chosen customer channel.",
+    setupUrl: "https://apps.shopify.com/klaviyo-email-marketing",
+    learnUrl: "https://help.klaviyo.com/hc/en-us/articles/115002779391",
+    settingLabel: "Enable Klaviyo review requests",
+  },
+  dondy: {
+    name: "Dondy",
+    logo: "https://cdn.shopify.com/app-store/listing_images/3c2941147afa6bf42cc28f8033d21af0/icon/CMiHg6DXxZcDEAE=.png",
+    uses: ["WhatsApp"],
+    description: "Set up WhatsApp messages and automations for shoppers who have opted in.",
+    setupUrl: "https://apps.shopify.com/dondy-marketing-ai",
+    learnUrl: "https://apps.shopify.com/dondy-marketing-ai",
+    settingLabel: "Enable Dondy WhatsApp review requests",
+  },
+} as const;
 const APPEARANCE_PANELS: Record<string, keyof typeof DEFAULT_APPEARANCES> = {
   "star-badge": "badge",
   "review-widget": "reviewGrid",
@@ -205,11 +221,20 @@ function validColor(value: FormDataEntryValue | null, fallback: string) {
     : fallback;
 }
 
+function emailExampleText(value: string) {
+  return value
+    .replace(/\{\{\s*customer_name\s*\}\}/g, "Taylor")
+    .replace(/\{\{\s*product_title\s*\}\}/g, "Everyday Backpack")
+    .replace(/\{\{\s*reply\s*\}\}/g, "Thank you for your feedback. We’re glad you’re enjoying it.");
+}
+
 export async function loader({ request }: LoaderFunctionArgs) {
   const { session } = await authenticate.admin(request);
   const url = new URL(request.url);
   const view = url.searchParams.get("view") === "widgets" ? "widgets" : "settings";
   const requestedPanel = url.searchParams.get("panel") || (view === "widgets" ? "review-widget" : "email-templates");
+  const requestedProvider = url.searchParams.get("provider") || "";
+  const provider = ["pushowl", "klaviyo", "dondy"].includes(requestedProvider) ? requestedProvider : "";
   const isWidgetPanel = WIDGET_TYPES.some(([id]) => id === requestedPanel) || requestedPanel === "star-badge";
   if (url.searchParams.get("popup") !== "1" && (view === "widgets" || isWidgetPanel)) {
     const widgetParams = new URLSearchParams();
@@ -261,6 +286,21 @@ export async function loader({ request }: LoaderFunctionArgs) {
       /* Keep safe defaults for malformed saved settings. */
     }
   }
+  const integrationChannels: Record<string, boolean> = { pushowl: false, klaviyo: false, dondy: false };
+  const brandDefaults = { primaryColor: "#108474", ratingIcon: "star", storeHomeUrl: "" };
+  const languageDefaults = { adminLanguage: "en", customerLanguage: "en-US", dateFormat: "MM/DD/YYYY" };
+  let branding = { ...brandDefaults };
+  let language = { ...languageDefaults };
+  for (const row of appearanceRows) {
+    try {
+      if (row.widgetType === "branding") branding = { ...brandDefaults, ...JSON.parse(row.settings) };
+      if (row.widgetType === "language") language = { ...languageDefaults, ...JSON.parse(row.settings) };
+    } catch { /* Keep safe defaults for malformed saved preferences. */ }
+    if (!row.widgetType.startsWith("integration:")) continue;
+    const key = row.widgetType.slice("integration:".length);
+    if (!(key in integrationChannels)) continue;
+    try { integrationChannels[key] = JSON.parse(row.settings).enabled === true; } catch { /* keep disabled */ }
+  }
   const themeEditorUrl = (handle: string) =>
     apiKey
       ? `https://${session.shop}/admin/themes/current/editor?${new URLSearchParams({ template: "product", addAppBlockId: `${apiKey}/${handle}`, target: "newAppsSection" })}`
@@ -271,7 +311,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
       : null;
   return {
     panel,
-    previewAssets,
+    provider,
+    integrationChannels,
+    returnToCollectEmail: url.searchParams.get("returnTo") === "collect-email",
     view,
     editing: url.searchParams.get("edit") === "1",
     popup: url.searchParams.get("popup") === "1",
@@ -291,9 +333,14 @@ export async function loader({ request }: LoaderFunctionArgs) {
     appearances,
     counts: { pending, approved, total },
     saved: url.searchParams.get("saved") === "1",
+    emailTemplateFocus: url.searchParams.get("template") || "request",
+    emailTemplateModal: url.searchParams.get("editTemplate") === "1",
+    emailTemplateSaved: url.searchParams.get("saved") || "",
     couponSettings,
     referralSettings,
     emailTemplates,
+    branding,
+    language,
     resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim() && process.env.REVIEW_REQUEST_FROM_EMAIL?.trim()),
     aiSummaryConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
     shop: session.shop,
@@ -311,6 +358,51 @@ export async function action({ request }: ActionFunctionArgs) {
   const popupQuery =
     new URL(request.url).searchParams.get("popup") === "1" ? "&popup=1" : "";
 
+  if (intent === "save-integration-preference") {
+    const provider = String(data.get("provider") || "");
+    if (!["pushowl", "klaviyo", "dondy"].includes(provider)) throw new Response("Unknown integration.", { status: 400 });
+    const enabled = data.get("enabled") === "enabled";
+    await db.widgetCustomization.upsert({
+      where: { shop_widgetType: { shop: session.shop, widgetType: `integration:${provider}` } },
+      create: { shop: session.shop, widgetType: `integration:${provider}`, settings: JSON.stringify({ enabled }) },
+      update: { settings: JSON.stringify({ enabled }), updatedAt: new Date() },
+    });
+    return redirect(`/app/settings?panel=integrations&provider=${provider}&saved=1`);
+  }
+
+  if (intent === "save-branding" || intent === "save-language") {
+    const isBranding = intent === "save-branding";
+    const widgetType = isBranding ? "branding" : "language";
+    const defaults = isBranding
+      ? { primaryColor: "#108474", ratingIcon: "star", storeHomeUrl: "" }
+      : { adminLanguage: "en", customerLanguage: "en-US", dateFormat: "MM/DD/YYYY" };
+    const settings = isBranding
+      ? {
+          primaryColor: validColor(data.get("primaryColor"), "#108474"),
+          ratingIcon: data.get("ratingIcon") === "heart" ? "heart" : "star",
+          storeHomeUrl: String(data.get("storeHomeUrl") || "").trim().slice(0, 500),
+        }
+      : {
+          adminLanguage: "en",
+          customerLanguage: "en-US",
+          dateFormat: ["MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD"].includes(String(data.get("dateFormat"))) ? String(data.get("dateFormat")) : "MM/DD/YYYY",
+        };
+    if (isBranding && settings.storeHomeUrl) {
+      try {
+        const target = new URL(settings.storeHomeUrl);
+        if (target.protocol !== "https:") throw new Error("https required");
+      } catch {
+        return { error: "Enter a valid HTTPS store home page URL." };
+      }
+    }
+    await db.widgetCustomization.upsert({
+      where: { shop_widgetType: { shop: session.shop, widgetType } },
+      create: { shop: session.shop, widgetType, settings: JSON.stringify(settings) },
+      update: { settings: JSON.stringify(settings), updatedAt: new Date() },
+    });
+    return redirect(`/app/settings?panel=${widgetType}&saved=1`);
+  }
+
   if (intent === "save-coupon") {
     return saveRewardSettings(session.shop, "coupon", data);
   }
@@ -319,24 +411,60 @@ export async function action({ request }: ActionFunctionArgs) {
     return saveRewardSettings(session.shop, "referral", data);
   }
 
-  if (intent === "save-email-templates") {
-    const values = {
-      requestSubject: String(data.get("requestSubject") || EMAIL_TEMPLATE_DEFAULTS.requestSubject).trim().slice(0, 150) || EMAIL_TEMPLATE_DEFAULTS.requestSubject,
-      requestHeading: String(data.get("requestHeading") || EMAIL_TEMPLATE_DEFAULTS.requestHeading).trim().slice(0, 120) || EMAIL_TEMPLATE_DEFAULTS.requestHeading,
-      requestMessage: String(data.get("requestMessage") || EMAIL_TEMPLATE_DEFAULTS.requestMessage).trim().slice(0, 500) || EMAIL_TEMPLATE_DEFAULTS.requestMessage,
-      requestButton: String(data.get("requestButton") || EMAIL_TEMPLATE_DEFAULTS.requestButton).trim().slice(0, 60) || EMAIL_TEMPLATE_DEFAULTS.requestButton,
-      ...Object.fromEntries([
-        "storeReviewFallback", "smartStyling", "smartEmailTemplate", "reviewConfirmation",
-        "replyNotification", "mediaReminder", "qaNotification", "couponEmail",
-        "couponReminder", "referralEmail", "referralReminder",
-      ].map((name) => [name, data.get(name) === "on"])),
-    };
+  if (intent === "save-email-template") {
+    const key = String(data.get("templateKey") || "");
+    if (!EMAIL_TEMPLATE_KEYS.includes(key as (typeof EMAIL_TEMPLATE_KEYS)[number])) {
+      throw new Response("Unknown email template.", { status: 400 });
+    }
+    const templateKey = key as (typeof EMAIL_TEMPLATE_KEYS)[number];
+    const previous = await db.widgetCustomization.findUnique({
+      where: { shop_widgetType: { shop: session.shop, widgetType: "emailTemplates" } },
+      select: { settings: true },
+    });
+    let values: Record<string, string | boolean> = { ...EMAIL_TEMPLATE_DEFAULTS };
+    try { if (previous?.settings) values = { ...values, ...JSON.parse(previous.settings) }; } catch { /* use defaults */ }
+    const fields = [
+      ["Subject", 150], ["Heading", 120], ["Message", 1000], ["Button", 60],
+    ] as const;
+    for (const [field, maxLength] of fields) {
+      const name = `${templateKey}${field}`;
+      const fallback = String(EMAIL_TEMPLATE_DEFAULTS[name as keyof typeof EMAIL_TEMPLATE_DEFAULTS] || "");
+      values[name] = String(data.get(name) || fallback).trim().slice(0, maxLength) || fallback;
+    }
     await db.widgetCustomization.upsert({
       where: { shop_widgetType: { shop: session.shop, widgetType: "emailTemplates" } },
       create: { shop: session.shop, widgetType: "emailTemplates", settings: JSON.stringify(values) },
       update: { settings: JSON.stringify(values), updatedAt: new Date() },
     });
-    return redirect("/app/settings?panel=email-templates&saved=1");
+    const popup = new URL(request.url).searchParams.get("popup") === "1" ? "&popup=1" : "";
+    return redirect(`/app/settings?panel=email-templates&template=${templateKey}&editTemplate=1&saved=${templateKey}${popup}`);
+  }
+
+  if (intent === "save-email-template-style") {
+    const previous = await db.widgetCustomization.findUnique({
+      where: { shop_widgetType: { shop: session.shop, widgetType: "emailTemplates" } },
+      select: { settings: true },
+    });
+    let values: Record<string, string | boolean> = { ...EMAIL_TEMPLATE_DEFAULTS };
+    try { if (previous?.settings) values = { ...values, ...JSON.parse(previous.settings) }; } catch { /* use defaults */ }
+    for (const name of ["storeReviewFallback", "smartStyling", "smartEmailTemplate"]) {
+      values[name] = data.get(name) === "on";
+    }
+    const logoUrl = String(data.get("brandLogoUrl") || "").trim().slice(0, 500);
+    if (logoUrl) {
+      try {
+        if (new URL(logoUrl).protocol !== "https:") throw new Error("https required");
+      } catch {
+        return { error: "Enter a valid HTTPS logo URL." };
+      }
+    }
+    values.brandLogoUrl = logoUrl;
+    await db.widgetCustomization.upsert({
+      where: { shop_widgetType: { shop: session.shop, widgetType: "emailTemplates" } },
+      create: { shop: session.shop, widgetType: "emailTemplates", settings: JSON.stringify(values) },
+      update: { settings: JSON.stringify(values), updatedAt: new Date() },
+    });
+    return redirect("/app/settings?panel=email-templates&saved=style");
   }
 
   if (intent === "create-review-transfer-code") {
@@ -913,21 +1041,32 @@ function SettingsContent({
 }) {
   const {
     panel: routePanel,
+    provider,
+    integrationChannels,
+    returnToCollectEmail,
     editing: routeEditing,
     popup,
     themeEditorUrls,
     settings,
     appearances,
     saved,
+    emailTemplateFocus,
+    emailTemplateModal,
+    emailTemplateSaved,
     pricingPlanUrl,
     couponSettings,
     referralSettings,
     emailTemplates,
+    branding,
+    language,
     resendConfigured,
     aiSummaryConfigured,
     shop,
     discountsUrl,
   } = data;
+  const selectedIntegration = provider
+    ? INTEGRATION_DETAILS[provider as keyof typeof INTEGRATION_DETAILS]
+    : null;
   const widgetEditorRoute =
     routeEditing &&
     (routePanel === "review-widget" || Boolean(APPEARANCE_PANELS[routePanel]));
@@ -985,6 +1124,22 @@ function SettingsContent({
   const [importFileName, setImportFileName] = useState("");
   const [draft, setDraft] = useState(settings);
   useEffect(() => setDraft(settings), [settings]);
+  const readEmailTemplateField = (suffix: "Subject" | "Heading" | "Message" | "Button") =>
+    String(emailTemplates[`${emailTemplateFocus}${suffix}` as keyof typeof emailTemplates] || "");
+  const [emailTemplateDraft, setEmailTemplateDraft] = useState({
+    subject: readEmailTemplateField("Subject"),
+    heading: readEmailTemplateField("Heading"),
+    message: readEmailTemplateField("Message"),
+    button: readEmailTemplateField("Button"),
+  });
+  useEffect(() => {
+    setEmailTemplateDraft({
+      subject: String(emailTemplates[`${emailTemplateFocus}Subject` as keyof typeof emailTemplates] || ""),
+      heading: String(emailTemplates[`${emailTemplateFocus}Heading` as keyof typeof emailTemplates] || ""),
+      message: String(emailTemplates[`${emailTemplateFocus}Message` as keyof typeof emailTemplates] || ""),
+      button: String(emailTemplates[`${emailTemplateFocus}Button` as keyof typeof emailTemplates] || ""),
+    });
+  }, [emailTemplateFocus, emailTemplates]);
   const appearanceKey = APPEARANCE_PANELS[panel];
   const [appearanceDraft, setAppearanceDraft] = useState(
     appearanceKey === "reviewGrid"
@@ -1147,6 +1302,18 @@ function SettingsContent({
                 <span className="kr-settings-sidebar__eyebrow">
                   CONFIGURATION
                 </span>
+                <Link className={panel === "branding" ? "is-active" : ""} to="/app/settings?panel=branding">
+                  <span aria-hidden="true">◈</span> Branding
+                </Link>
+                <Link className={panel === "language" ? "is-active" : ""} to="/app/settings?panel=language">
+                  <span aria-hidden="true">文</span> Language
+                </Link>
+                <Link
+                  className={panel === "integrations" ? "is-active" : ""}
+                  to="/app/settings?panel=integrations"
+                >
+                  <span aria-hidden="true">↗</span> Integrations
+                </Link>
                 <Link
                   className={panel === "coupons" ? "is-active" : ""}
                   to="/app/settings?panel=coupons"
@@ -2560,56 +2727,125 @@ function SettingsContent({
                 Back to available widgets
               </Link>
             </s-section>
+          ) : panel === "branding" ? (
+            <div className="kr-preference-page">
+              <header className="kr-settings-hero"><span className="kr-settings-hero__icon" aria-hidden="true">◈</span><div><span className="kr-settings-hero__eyebrow">STORE IDENTITY</span><h2>Branding</h2><p>Set a consistent color and rating style for your storefront widgets and customer emails.</p></div></header>
+              <Form method="post" className="kr-preference-form">
+                <input type="hidden" name="intent" value="save-branding" />
+                <section className="kr-email-card kr-preference-card">
+                  <div><h3>Color</h3><p>Primary color used for stars, buttons, links, and link buttons on widgets and emails.</p></div>
+                  <label className="kr-preference-color">Primary color <span className="kr-preference-color__control"><input aria-label="Primary color" type="color" name="primaryColor" defaultValue={branding.primaryColor} /><code>{branding.primaryColor.toUpperCase()}</code></span></label>
+                </section>
+                <section className="kr-email-card kr-preference-card"><div><h3>Branding</h3><p>Choose the rating symbol shoppers see in widgets.</p></div><label>Rating icon<select name="ratingIcon" defaultValue={branding.ratingIcon}><option value="star">Star (Default)</option><option value="heart">Heart</option></select><small>This will be used in widgets.</small></label></section>
+                <section className="kr-email-card kr-preference-card"><div><h3>Store logo</h3><p>Update your logo in Email styling settings.</p></div><Link className="kr-collect-action" to="/app/settings?panel=email-templates">Open email styling</Link></section>
+                <section className="kr-email-card kr-preference-card"><div><h3>Store home page</h3><p>For headless stores, use a custom destination for links to your store’s home page.</p></div><label>Custom home page URL <input type="url" name="storeHomeUrl" defaultValue={branding.storeHomeUrl} placeholder="https://your-store.com" /></label></section>
+                {result && "error" in result && result.error && <s-banner tone="critical">{result.error}</s-banner>}
+                {saved && <s-banner tone="success">Branding settings saved.</s-banner>}
+                <div className="kr-email-actions"><s-button type="submit" variant="primary" disabled={navigation.state !== "idle"}>{navigation.state !== "idle" ? "Saving…" : "Save"}</s-button></div>
+              </Form>
+            </div>
+          ) : panel === "language" ? (
+            <div className="kr-preference-page">
+              <header className="kr-settings-hero"><span className="kr-settings-hero__icon" aria-hidden="true">文</span><div><span className="kr-settings-hero__eyebrow">LANGUAGE & REGION</span><h2>Language</h2><p>Choose the language and date format used by the app and customer-facing review widgets.</p></div></header>
+              <Form method="post" className="kr-preference-form">
+                <input type="hidden" name="intent" value="save-language" />
+                <section className="kr-email-card kr-preference-card"><div><h3>Admin language</h3><p>Language used in the KR Reviews admin.</p></div><label>Admin language<select name="adminLanguage" defaultValue="en" disabled><option value="en">English (Default)</option></select><small>English is currently the available admin language.</small></label></section>
+                <section className="kr-email-card kr-preference-card"><div><h3>Widget and customer emails language</h3><p>Match this to the Default Published Language in Shopify.</p><a href={`https://admin.shopify.com/store/${encodeURIComponent(shop.replace(/\.myshopify\.com$/, ""))}/settings/languages`} target="_top">Manage Shopify language settings ↗</a></div><label>Customer language<select name="customerLanguage" defaultValue="en-US" disabled><option value="en-US">English (U.S.) (Default)</option></select><small>English is currently the available widget and email language.</small></label></section>
+                <section className="kr-email-card kr-preference-card"><div><h3>Date and location format</h3><p>Choose how review dates appear in storefront widgets.</p></div><label>Date format<select name="dateFormat" defaultValue={language.dateFormat}><option value="MM/DD/YYYY">Full year · American format · mm/dd/yyyy</option><option value="DD/MM/YYYY">Full year · day/month/year · dd/mm/yyyy</option><option value="YYYY-MM-DD">Full year · ISO format · yyyy-mm-dd</option></select></label></section>
+                {saved && <s-banner tone="success">Language settings saved.</s-banner>}
+                <div className="kr-email-actions"><s-button type="submit" variant="primary" disabled={navigation.state !== "idle"}>{navigation.state !== "idle" ? "Saving…" : "Save"}</s-button></div>
+              </Form>
+            </div>
           ) : panel === "email-templates" ? (
             <div className="kr-email-settings">
-              <header className="kr-settings-hero kr-settings-hero--email">
+              {!popup && <header className="kr-settings-hero kr-settings-hero--email">
                 <span className="kr-settings-hero__icon" aria-hidden="true">✉</span>
                 <div>
                   <span className="kr-settings-hero__eyebrow">CUSTOMER EMAILS</span>
                   <h2>Email templates</h2>
-                  <p>Customize review request emails and choose which review notifications KR Reviews sends.</p>
+                  <p>Edit the content for each customer email. Enable or disable each email in Collect Reviews → Email → Manage.</p>
                 </div>
-              </header>
+              </header>}
               {!resendConfigured && <s-banner tone="warning">Email preferences are saved, but delivery needs <code>RESEND_API_KEY</code> and <code>REVIEW_REQUEST_FROM_EMAIL</code> configured on the server.</s-banner>}
-              <Form method="post" className="kr-email-settings__form">
-                <input type="hidden" name="intent" value="save-email-templates" />
+              {!(emailTemplateModal && popup) && <div className="kr-email-settings__form">
+                {([
+                  ["request", "Review request", "Send the product review invitation."],
+                  ["requestReminder", "Review request reminder", "Follow up when a customer has not submitted a review."],
+                  ["photoRequestReminder", "Photo request reminder", "Ask customers to add a photo or video to their review."],
+                  ["photoDiscountReminder", "Discount reminder for photo review", "Remind eligible customers about their photo review reward."],
+                  ["productReviewThankyou", "Thank-you email for product review", "Confirm that a product review was received."],
+                  ["storeReviewThankyou", "Thank-you email for store review", "Confirm that a store review was received."],
+                  ["reviewReply", "Review reply email", "Notify a reviewer when the store replies."],
+                ] as const).map(([key, title, description]) => (
+                  <section className="kr-email-card kr-email-template-row" key={key}>
+                    <div><h3>{title}</h3><p>{description}</p></div>
+                    <Link className="kr-collect-action" to={`/app/settings?panel=email-templates&template=${key}&editTemplate=1`}>Edit template</Link>
+                  </section>
+                ))}
                 <section className="kr-email-card">
-                  <div className="kr-email-card__heading">
-                    <div><h3>Review request and reminder emails</h3><p>Personalize the automated post-purchase review request.</p></div>
-                    <span className="kr-settings-status is-enabled">Template ready</span>
-                  </div>
-                  <div className="kr-email-fields">
-                    <label>Subject line<input name="requestSubject" defaultValue={emailTemplates.requestSubject} maxLength={150} /></label>
-                    <label>Email heading<input name="requestHeading" defaultValue={emailTemplates.requestHeading} maxLength={120} /></label>
-                    <label>Message<textarea name="requestMessage" defaultValue={emailTemplates.requestMessage} maxLength={500} rows={3} /></label>
-                    <label>Button text<input name="requestButton" defaultValue={emailTemplates.requestButton} maxLength={60} /></label>
-                  </div>
-                  <p className="kr-email-help">Use <code>{"{{ customer_name }}"}</code> and <code>{"{{ product_title }}"}</code> in the subject or message. Reminders are not sent by the current automation yet.</p>
-                  <div className="kr-email-toggle-list">
-                    <label><input type="checkbox" name="storeReviewFallback" defaultChecked={emailTemplates.storeReviewFallback} /><span><strong>Store review fallback</strong><small>Keep a store-level review link available when a product link is missing.</small></span></label>
-                    <label><input type="checkbox" name="smartStyling" defaultChecked={emailTemplates.smartStyling} /><span><strong>Smart styling</strong><small>Use a clean, responsive KR Reviews email layout.</small></span></label>
-                    <label><input type="checkbox" name="smartEmailTemplate" defaultChecked={emailTemplates.smartEmailTemplate} /><span><strong>Smart email template</strong><small>Apply the formatted template to automated review requests.</small></span></label>
-                  </div>
+                  <div className="kr-email-card__heading"><div><h3>Email appearance and fallback</h3><p>Shared options for supported email messages.</p></div></div>
+                  <Form method="post" className="kr-email-accordion__body">
+                    <input type="hidden" name="intent" value="save-email-template-style" />
+                    <div className="kr-email-toggle-list">
+                      <label><input type="checkbox" name="storeReviewFallback" defaultChecked={emailTemplates.storeReviewFallback} /><span><strong>Store review fallback</strong><small>Keep a store-level review link available when a product link is missing.</small></span></label>
+                      <label><input type="checkbox" name="smartStyling" defaultChecked={emailTemplates.smartStyling} /><span><strong>Smart styling</strong><small>Use a clean, responsive KR Reviews email layout.</small></span></label>
+                      <label><input type="checkbox" name="smartEmailTemplate" defaultChecked={emailTemplates.smartEmailTemplate} /><span><strong>Smart email template</strong><small>Apply the formatted template to email messages.</small></span></label>
+                    </div>
+                    <label className="kr-email-logo-field">Store logo URL<input type="url" name="brandLogoUrl" defaultValue={String(emailTemplates.brandLogoUrl || "")} placeholder="https://your-store.com/logo.png" /><small>Use an HTTPS image URL. This logo appears at the top of styled customer emails.</small></label>
+                    {result && "error" in result && result.error && <s-banner tone="critical">{result.error}</s-banner>}
+                    {emailTemplateSaved === "style" && <s-banner tone="success">Email appearance settings saved.</s-banner>}
+                    <div className="kr-email-actions"><s-button type="submit" variant="primary" disabled={navigation.state !== "idle"}>Save appearance settings</s-button></div>
+                  </Form>
                 </section>
-                <section className="kr-email-card">
-                  <div className="kr-email-card__heading"><div><h3>Post-review notifications</h3><p>Let shoppers know when something happens to their review.</p></div></div>
-                  <div className="kr-email-toggle-list">
-                    <label><input type="checkbox" name="reviewConfirmation" defaultChecked={emailTemplates.reviewConfirmation} /><span><strong>Review confirmation</strong><small>Send a confirmation after a shopper submits a review.</small></span><em>{emailTemplates.reviewConfirmation ? "On" : "Off"}</em></label>
-                    <label><input type="checkbox" name="replyNotification" defaultChecked={emailTemplates.replyNotification} /><span><strong>Reply notification</strong><small>Email the reviewer when you reply to their review.</small></span><em>{emailTemplates.replyNotification ? "On" : "Off"}</em></label>
-                    <div className="kr-email-toggle-list__locked"><span><strong>Media reminder</strong><small>Remind reviewers to add a photo or video.</small></span><em>Awesome · Coming soon</em></div>
-                    <div className="kr-email-toggle-list__locked"><span><strong>Q&amp;A notification</strong><small>Notify shoppers when you answer a product question.</small></span><em>Awesome · Coming soon</em></div>
+              </div>}
+              {emailTemplateModal && popup && (() => {
+                const key = emailTemplateFocus;
+                const title = ({ request: "Review request", requestReminder: "Review request reminder", photoRequestReminder: "Photo request reminder", photoDiscountReminder: "Discount reminder for photo review", productReviewThankyou: "Thank-you email for product review", storeReviewThankyou: "Thank-you email for store review", reviewReply: "Review reply email" } as Record<string, string>)[key] || "Email template";
+                return <div className="kr-email-editor-page">
+                  <header className="kr-email-editor-page__header"><div><span className="kr-settings-hero__eyebrow">EMAIL TEMPLATE</span><h2>{title}</h2><p>Edit the message and see a shopper preview as you type.</p></div></header>
+                  <div className="kr-email-live-editor">
+                    <section className="kr-email-card kr-email-live-editor__controls">
+                      <Form method="post" className="kr-email-accordion__body">
+                        <input type="hidden" name="intent" value="save-email-template" />
+                        <input type="hidden" name="templateKey" value={key} />
+                        <label>Subject line<input name={`${key}Subject`} value={emailTemplateDraft.subject} onChange={(event) => { const value = event.currentTarget.value; setEmailTemplateDraft((current) => ({ ...current, subject: value })); }} maxLength={150} /></label>
+                        <label>Email heading<input name={`${key}Heading`} value={emailTemplateDraft.heading} onChange={(event) => { const value = event.currentTarget.value; setEmailTemplateDraft((current) => ({ ...current, heading: value })); }} maxLength={120} /></label>
+                        <label>Message<textarea name={`${key}Message`} value={emailTemplateDraft.message} onChange={(event) => { const value = event.currentTarget.value; setEmailTemplateDraft((current) => ({ ...current, message: value })); }} maxLength={1000} rows={5} /></label>
+                        <label>Button text<input name={`${key}Button`} value={emailTemplateDraft.button} onChange={(event) => { const value = event.currentTarget.value; setEmailTemplateDraft((current) => ({ ...current, button: value })); }} maxLength={60} /></label>
+                        <p className="kr-email-help">Available placeholders: <code>{"{{ customer_name }}"}</code>, <code>{"{{ product_title }}"}</code>{key === "reviewReply" && <> and <code>{"{{ reply }}"}</code></>}.</p>
+                        {emailTemplateSaved === key && <s-banner tone="success">Template saved.</s-banner>}
+                        <div className="kr-email-actions"><s-button type="submit" variant="primary" disabled={navigation.state !== "idle"}>{navigation.state !== "idle" ? "Saving…" : "Save"}</s-button></div>
+                      </Form>
+                    </section>
+                    <section className="kr-email-live-editor__preview-wrap" aria-label="Live email preview">
+                      <div className="kr-email-live-editor__preview-label">LIVE PREVIEW · SAMPLE CUSTOMER</div>
+                      <article className="kr-email-preview">
+                        <header><span>KR Reviews</span><small>{emailExampleText(emailTemplateDraft.subject)}</small></header>
+                        <div className="kr-email-preview__body">
+                          <h3>{emailExampleText(emailTemplateDraft.heading)}</h3>
+                          <p>{emailExampleText(emailTemplateDraft.message)}</p>
+                          <button type="button" disabled>{emailTemplateDraft.button || "Button"}</button>
+                          <p className="kr-email-preview__signoff">Thanks,<br />KR Reviews</p>
+                        </div>
+                      </article>
+                    </section>
                   </div>
-                </section>
-                <section className="kr-email-card">
-                  <div className="kr-email-card__heading"><div><h3>Discounts and rewards</h3><p>Email templates for reward programs.</p></div></div>
-                  <div className="kr-email-toggle-list">
-                    <div className="kr-email-toggle-list__locked"><span><strong>Coupon</strong><small>Manage coupon reward emails for loyal customers.</small></span><em>Awesome · Coming soon</em></div>
-                    <div className="kr-email-toggle-list__locked"><span><strong>Coupon reminder</strong><small>Remind customers who have not used a coupon.</small></span><em>Awesome · Coming soon</em></div>
-                  </div>
-                </section>
-                <div className="kr-email-actions"><s-button type="submit" variant="primary" disabled={navigation.state !== "idle"}>{navigation.state !== "idle" ? "Saving…" : "Save email settings"}</s-button></div>
-              </Form>
-              {saved && <s-banner tone="success">Email settings saved.</s-banner>}
+                </div>;
+              })()}
+              {emailTemplateModal && !popup && <ui-modal
+                id="kr-email-template-editor-modal"
+                variant="max"
+                src={`/app/settings?panel=email-templates&template=${encodeURIComponent(emailTemplateFocus)}&editTemplate=1&popup=1${returnToCollectEmail ? "&returnTo=collect-email" : ""}`}
+                ref={(node) => {
+                  const modal = node as (HTMLElement & { show?: () => Promise<void> }) | null;
+                  if (!modal || modal.dataset.opened === "true") return;
+                  modal.dataset.opened = "true";
+                  modal.addEventListener("hide", () => navigate(returnToCollectEmail ? "/app/collect-reviews?tab=overview" : "/app/settings?panel=email-templates"));
+                  void modal.show?.();
+                }}
+              >
+                <ui-title-bar title="Edit email template" />
+              </ui-modal>}
             </div>
           ) : panel === "import" ? (
             <div className="kr-import-page">
@@ -2664,8 +2900,8 @@ function SettingsContent({
                 <section className="kr-reward-card">
                   <div className="kr-reward-card__heading">
                     <div>
-                      <h3>Review coupon</h3>
-                      <p>Use a discount code you already created in Shopify.</p>
+                      <h3>Photo and video review coupon</h3>
+                      <p>Set the default reward. Shopify creates a unique code when a shopper submits a product review with media.</p>
                     </div>
                     <span aria-hidden="true">✦</span>
                   </div>
@@ -2677,17 +2913,40 @@ function SettingsContent({
                         name="enabled"
                         defaultChecked={couponSettings.enabled}
                       />
-                      <span>Show coupon after review submission</span>
+                      <span>Reward reviews that include a photo or video</span>
                     </label>
                     <label>
-                      Shopify discount code
+                      Coupon code prefix
                       <input
                         name="code"
                         defaultValue={couponSettings.code}
-                        placeholder="THANKYOU10"
-                        maxLength={50}
+                        placeholder="KRPHOTO"
+                        maxLength={20}
                       />
                     </label>
+                    <div className="kr-reward-fields-row">
+                      <label>
+                        Discount type
+                        <select name="discountType" defaultValue={couponSettings.discountType}>
+                          <option value="PERCENTAGE">Percentage off</option>
+                          <option value="FIXED_AMOUNT">Amount off</option>
+                        </select>
+                      </label>
+                      <label>
+                        Discount value
+                        <input name="discountValue" type="number" min="1" step="0.01" max={couponSettings.discountType === "PERCENTAGE" ? 100 : undefined} defaultValue={couponSettings.discountValue} required />
+                      </label>
+                    </div>
+                    <div className="kr-reward-fields-row">
+                      <label>
+                        Minimum order amount <small>0 means no minimum</small>
+                        <input name="minimumOrderAmount" type="number" min="0" step="0.01" defaultValue={couponSettings.minimumOrderAmount} />
+                      </label>
+                      <label>
+                        Coupon expires after (days)
+                        <input name="expiresAfterDays" type="number" min="1" max="365" step="1" defaultValue={couponSettings.expiresAfterDays} required />
+                      </label>
+                    </div>
                     <label>
                       Thank-you message
                       <textarea
@@ -2700,10 +2959,7 @@ function SettingsContent({
                         rows={3}
                       />
                     </label>
-                    <p className="kr-reward-help">
-                      Create the discount in Shopify Admin first. Its value,
-                      eligibility, and expiry remain managed in Shopify.
-                    </p>
+                    <p className="kr-reward-help">Each eligible product review gets a unique code, limited to one use and valid for the expiry period above. The shopper sees an “Apply discount” link after submitting. The discount is available at checkout on their next order.</p>
                     <div className="kr-reward-actions">
                       <s-button
                         type="submit"
@@ -2735,30 +2991,28 @@ function SettingsContent({
                         "Thanks for sharing your experience! Enjoy this offer on your next order."}
                     </p>
                     <span className="kr-reward-preview__code">
-                      {couponSettings.code || "THANKYOU10"}
+                      {couponSettings.code || "KRPHOTO"}-••••••••••
                     </span>
                     <span className="kr-reward-preview__link">
                       Apply discount →
                     </span>
                   </div>
-                  <p className="kr-reward-preview__caption">
-                    Shown after a successful product review submission.
-                  </p>
+                  <p className="kr-reward-preview__caption">Shown after a product review that includes a photo or video is submitted.</p>
                 </aside>
               </div>
               <div className="kr-reward-steps-card">
                 <strong>How it works</strong>
                 <ol>
-                  <li>Create a discount code in Shopify Admin.</li>
-                  <li>Enter the exact code here and save.</li>
-                  <li>Shoppers see it in the review confirmation.</li>
+                  <li>Configure the discount value, expiry, and optional minimum order above.</li>
+                  <li>Enable the reward and save. Shopify will create a unique single-use code for each photo or video review.</li>
+                  <li>The shopper can apply the code to their next order from the review confirmation.</li>
                 </ol>
                 <a
                   href={discountsUrl}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open Shopify Discounts ↗
+                  View created discounts in Shopify ↗
                 </a>
               </div>
             </div>
@@ -2883,6 +3137,59 @@ function SettingsContent({
                   </p>
                 </aside>
               </div>
+            </div>
+          ) : panel === "integrations" ? (
+            <div className="kr-integrations-page">
+              {selectedIntegration && provider ? (
+                <>
+                  <Link className="kr-integration-back" to="/app/settings?panel=integrations">← Back to integrations</Link>
+                  <header className="kr-integration-detail__header">
+                    <img src={selectedIntegration.logo} alt="" />
+                    <div><h2>{selectedIntegration.name}</h2><div className="kr-integration-chips">{selectedIntegration.uses.map((use) => <span key={use}>{use}</span>)}</div></div>
+                  </header>
+                  <section className="kr-integration-description">
+                    <h3>Description</h3>
+                    <p>{selectedIntegration.description}</p>
+                  </section>
+                  <section className="kr-integration-setup">
+                    <h3>Set up {selectedIntegration.name}</h3>
+                    <p>Install or open {selectedIntegration.name} in Shopify, then complete its channel and automation setup.</p>
+                    <div className="kr-integration-setup__actions">
+                      <a className="kr-settings-router-button kr-settings-router-button--primary" href={selectedIntegration.setupUrl} target="_blank" rel="noreferrer">Set up {selectedIntegration.name}</a>
+                      <a href={selectedIntegration.learnUrl} target="_blank" rel="noreferrer">Learn more ↗</a>
+                    </div>
+                  </section>
+                  <section className="kr-integration-preferences">
+                    <div className="kr-integration-preferences__heading"><h3>Review request notifications</h3>{integrationChannels[provider] ? <s-badge tone="warning">Connection required</s-badge> : <s-badge>Disabled</s-badge>}</div>
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="save-integration-preference" />
+                      <input type="hidden" name="provider" value={provider} />
+                      <fieldset className="kr-integration-radio-group">
+                        <legend>{selectedIntegration.settingLabel}</legend>
+                        <label><input type="radio" name="enabled" value="enabled" defaultChecked={integrationChannels[provider]} onChange={(event) => event.currentTarget.form?.requestSubmit()} /><span>{selectedIntegration.settingLabel}</span></label>
+                        <label><input type="radio" name="enabled" value="disabled" defaultChecked={!integrationChannels[provider]} onChange={(event) => event.currentTarget.form?.requestSubmit()} /><span>Disabled</span></label>
+                      </fieldset>
+                    </Form>
+                    {integrationChannels[provider] && <s-banner tone="warning">Your preference is saved, but KR Reviews does not yet send review requests directly through {selectedIntegration.name}. Complete the provider setup; direct event delivery requires a future provider connection.</s-banner>}
+                  </section>
+                </>
+              ) : (
+                <>
+                  <header className="kr-settings-hero kr-settings-hero--integrations">
+                    <div><span className="kr-settings-hero__eyebrow">INTEGRATIONS</span><h2>Connect the tools your shoppers already use</h2><p>Choose a provider to view its channels and setup options.</p></div>
+                  </header>
+                  <section className="kr-integrations-grid" aria-label="Available integrations">
+                    {(Object.entries(INTEGRATION_DETAILS) as Array<[keyof typeof INTEGRATION_DETAILS, (typeof INTEGRATION_DETAILS)[keyof typeof INTEGRATION_DETAILS]]>).map(([id, integration]) => (
+                      <Link className="kr-integration-card" to={`/app/settings?panel=integrations&provider=${id}`} key={id}>
+                        <img className="kr-integration-card__logo" src={integration.logo} alt={`${integration.name} logo`} loading="lazy" />
+                        <h3>{integration.name}</h3>
+                        <div className="kr-integration-chips">{integration.uses.map((use) => <span key={use}>{use}</span>)}</div>
+                        <p>{integration.description}</p>
+                      </Link>
+                    ))}
+                  </section>
+                </>
+              )}
             </div>
           ) : panel === "pricing" ? (
             <div className="kr-pricing-page">

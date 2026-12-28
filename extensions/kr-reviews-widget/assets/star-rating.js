@@ -45,6 +45,7 @@
           const count = Number(result.reviewCount) || 0;
           const rating = Number(result.averageRating) || 0;
           const appearance = result.widgetAppearances?.badge || {};
+          const icon = result.widgetAppearances?.branding?.ratingIcon === 'heart' ? ['♥', '♡'] : ['★', '☆'];
           if (appearance.productEnabled === false || (!count && appearance.showWhenNoReviews === false)) { badge.remove(); return; }
           badge.style.setProperty('--kr-rating-colour', appearance.starColor || '#108474');
           badge.style.setProperty('--kr-rating-text-colour', appearance.textColor || '#303336');
@@ -53,7 +54,7 @@
           const filledCount = count ? Math.round(rating * starCount / 5) : 0;
           const stars = document.createElement('span');
           stars.className = 'kr-rating-badge__stars';
-          stars.textContent = '★'.repeat(filledCount) + '☆'.repeat(starCount - filledCount);
+          stars.textContent = icon[0].repeat(filledCount) + icon[1].repeat(starCount - filledCount);
           stars.setAttribute('role', 'img');
           stars.setAttribute('aria-label', badge.dataset.ratingLabel.replace('__RATING__', rating.toFixed(1)));
           const children = [stars];

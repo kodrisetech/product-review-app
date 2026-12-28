@@ -115,6 +115,13 @@ if (!root || root.dataset.initialized === 'true') return;
     loadReviews()
       .then((result) => {
         const widgetSettings = result.widgetSettings || {};
+        const brand = result.widgetAppearances?.branding || {};
+        const filledIcon = brand.ratingIcon === 'heart' ? '♥' : '★';
+        const emptyIcon = brand.ratingIcon === 'heart' ? '♡' : '☆';
+        const formatDate = (date) => {
+          const parts = { month: String(date.getMonth() + 1).padStart(2, '0'), day: String(date.getDate()).padStart(2, '0'), year: String(date.getFullYear()) };
+          return brand.dateFormat === 'DD/MM/YYYY' ? `${parts.day}/${parts.month}/${parts.year}` : brand.dateFormat === 'YYYY-MM-DD' ? `${parts.year}-${parts.month}-${parts.day}` : `${parts.month}/${parts.day}/${parts.year}`;
+        };
         window.KRReviewsApp.widgetSettings = widgetSettings;
         root.style.setProperty('--kr-review-star-colour', widgetSettings.starColor || root.dataset.starColour || '#F5A623');
         root.style.setProperty('--kr-review-accent-colour', widgetSettings.accentColor || '#008060');
@@ -127,7 +134,7 @@ if (!root || root.dataset.initialized === 'true') return;
         const rating = Number(result.averageRating) || 0;
         const reviewCount = Number(result.reviewCount) || 0;
         const formattedRating = rating.toFixed(1);
-        const stars = '★'.repeat(Math.round(rating)) + '☆'.repeat(5 - Math.round(rating));
+        const stars = filledIcon.repeat(Math.round(rating)) + emptyIcon.repeat(5 - Math.round(rating));
         const summaryTemplate = reviewCount === 1
           ? root.dataset.summaryOne
           : root.dataset.summary;
@@ -153,7 +160,7 @@ if (!root || root.dataset.initialized === 'true') return;
         [5, 4, 3, 2, 1].forEach((value) => {
           const count = Number(ratingDistribution[value]) || 0;
           const row = makeElement('div', 'kr-rating-row');
-          const label = makeElement('span', 'kr-rating-row__label', `${value} ★`);
+          const label = makeElement('span', 'kr-rating-row__label', `${value} ${filledIcon}`);
           const bar = makeElement('span', 'kr-rating-row__bar');
           bar.setAttribute('aria-hidden', 'true');
           const fill = makeElement('span', 'kr-rating-row__fill');
@@ -198,16 +205,24 @@ if (!root || root.dataset.initialized === 'true') return;
         if (board) root.classList.add('kr-reviews--board');
         (result.reviews || []).forEach((review) => {
           const article = makeElement('article', 'kr-review');
-          const reviewStars = makeElement('div', 'kr-review__rating');
-          reviewStars.append(makeElement('b', '', '★'.repeat(review.rating)), '☆'.repeat(5 - review.rating));
+          const reviewStars = makeElement(
+            'div',
+            'kr-reviews__stars kr-review__rating',
+            filledIcon.repeat(review.rating) + emptyIcon.repeat(5 - review.rating)
+          );
+          reviewStars.setAttribute('role', 'img');
+          reviewStars.setAttribute(
+            'aria-label',
+            root.dataset.ratingLabel.replace('__RATING__', String(review.rating))
+          );
           const profile = makeElement('div', 'kr-review__profile');
           const initial = (review.reviewerName || '?').trim().charAt(0).toUpperCase();
           const avatar = makeElement('span', 'kr-review__avatar', initial);
           avatar.setAttribute('aria-hidden', 'true');
           const identity = makeElement('div', 'kr-review__identity');
           const reviewerName = makeElement('span', 'kr-review__name', review.reviewerName || 'Anonymous');
-          const days = Math.max(0, Math.round((Date.now() - new Date(review.createdAt).getTime()) / 86400000));
-          const reviewDate = makeElement('span', 'kr-review__date', days < 1 ? 'Today' : `${days} day${days === 1 ? '' : 's'} ago`);
+          const date = new Date(review.createdAt);
+          const reviewDate = makeElement('span', 'kr-review__date', formatDate(date));
           identity.append(reviewerName, reviewDate);
           profile.append(avatar, identity);
           const title = makeElement('h3', 'kr-review__topic', review.topic || review.title || root.dataset.reviewTitle);

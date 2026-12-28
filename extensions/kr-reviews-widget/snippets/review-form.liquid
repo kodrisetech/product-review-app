@@ -3,12 +3,14 @@
   @param {product} form_product - The product being reviewed.
 {% enddoc %}
 {% assign review_product = form_product %}
+{% assign review_type = form_review_type | default: 'PRODUCT' %}
 
 <dialog
   class="kr-review-form"
   id="kr-review-form-{{ form_id }}"
   data-product-id="{{ review_product.id }}"
   data-product-title="{{ review_product.title | escape }}"
+  data-review-type="{{ review_type }}"
   data-select-product="{{ 'reviews.form.select_product' | t | escape }}"
   data-rating-prompt="{{ 'reviews.form.rating_prompt' | t | escape }}"
   data-rating-selected="{{ 'reviews.form.rating_selected' | t: rating: 'RATING' | escape }}"

@@ -83,10 +83,13 @@
     showStep(0);
 
     const starLabels = root.querySelectorAll('.kr-review-form__star');
+    const ratingIcons = window.KRReviewsApp?.widgetAppearances?.branding?.ratingIcon === 'heart' ? ['♥', '♡'] : ['★', '☆'];
+    starLabels.forEach((label) => { label.textContent = ratingIcons[1]; });
     const setHighlightedStars = (rating) => {
       starLabels.forEach((label) => {
         const labelRating = Number(label.htmlFor.split('-').pop());
         label.classList.toggle('is-active', labelRating <= rating);
+        label.textContent = labelRating <= rating ? ratingIcons[0] : ratingIcons[1];
       });
     };
 

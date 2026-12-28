@@ -28,8 +28,11 @@
       });
       let currentStep = 0;
       const productId = root.dataset.productId;
+      const reviewType = root.dataset.reviewType || "PRODUCT";
+      const mediaReminderToken = new URLSearchParams(window.location.search).get("kr_review_media");
+      const mediaOnly = Boolean(mediaReminderToken) && reviewType !== "STORE";
 
-      if (!productId) {
+      if (!productId && reviewType !== "STORE") {
         submitButton.disabled = true;
         message.textContent = root.dataset.selectProduct;
         return;
@@ -112,13 +115,42 @@
           }),
         );
       });
-      showStep(0);
+      if (mediaOnly) {
+        steps.forEach((step, index) => { step.hidden = index !== 2; });
+        stepLabel.textContent = "Add a photo or video to your review";
+        backButton.hidden = true;
+        nextButton.hidden = true;
+        submitButton.hidden = false;
+        root.showModal();
+      } else {
+        showStep(0);
+      }
 
       const starLabels = root.querySelectorAll(".kr-review-form__star");
+      let ratingIcons = window.KRReviewsApp?.widgetAppearances?.branding?.ratingIcon === "heart" ? ["♥", "♡"] : ["★", "☆"];
+      const applyRatingIcon = (iconName) => {
+        ratingIcons = iconName === "heart" ? ["♥", "♡"] : ["★", "☆"];
+        const selected = Number(form.querySelector('input[name="rating"]:checked')?.value || 0);
+        starLabels.forEach((label) => {
+          const labelRating = Number(label.htmlFor.split("-").pop());
+          label.textContent = labelRating <= selected ? ratingIcons[0] : ratingIcons[1];
+        });
+      };
+      starLabels.forEach((label) => { label.textContent = ratingIcons[1]; });
+      const loadBranding = () => {
+        if (!window.KRReviewsApp?.proxyUrl) return;
+        fetch(`${window.KRReviewsApp.proxyUrl}?appearance=all`, { headers: { Accept: "application/json" } })
+          .then((response) => response.ok ? response.json() : null)
+          .then((data) => applyRatingIcon(data?.widgetAppearances?.branding?.ratingIcon))
+          .catch(() => {});
+      };
+      loadBranding();
+      window.addEventListener("kr-reviews:ready", loadBranding, { once: true });
       const setHighlightedStars = (rating) => {
         starLabels.forEach((label) => {
           const labelRating = Number(label.htmlFor.split("-").pop());
           label.classList.toggle("is-active", labelRating <= rating);
+          label.textContent = labelRating <= rating ? ratingIcons[0] : ratingIcons[1];
         });
       };
 
@@ -149,13 +181,13 @@
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const ratingInput = form.querySelector('input[name="rating"]');
-        if (!form.querySelector('input[name="rating"]:checked')) {
+        if (!mediaOnly && !form.querySelector('input[name="rating"]:checked')) {
           showStep(0);
           message.textContent = "Choose a star rating to continue.";
           ratingInput?.focus();
           return;
         }
-        for (let index = 1; index < steps.length; index++) {
+        for (let index = 1; !mediaOnly && index < steps.length; index++) {
           const invalidField = [
             ...steps[index].querySelectorAll("input, textarea"),
           ].find((field) => field.type !== "file" && !field.checkValidity());
@@ -174,7 +206,7 @@
             return;
           }
         }
-        if (
+        if (!mediaOnly &&
           !form.elements.anonymous.checked &&
           !form.elements.reviewerName.value.trim()
         ) {
@@ -183,14 +215,15 @@
           form.elements.reviewerName.focus();
           return;
         }
+        if (mediaOnly && !mediaInput.files.length) {
+          message.textContent = "Choose at least one photo or video to add.";
+          mediaInput.focus();
+          return;
+        }
         submitButton.disabled = true;
         message.textContent = root.dataset.submitting;
         try {
-          const data = Object.fromEntries(new FormData(form).entries());
-          data.reviewerName = form.elements.anonymous.checked
-            ? "Anonymous"
-            : form.elements.reviewerName.value.trim();
-          data.mediaUrls = await Promise.all(
+          const mediaUrls = await Promise.all(
             [...mediaInput.files].map(
               (file) =>
                 new Promise((resolve, reject) => {
@@ -212,11 +245,16 @@
           const response = await fetch(proxyUrl, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...data,
-              productId,
-              productTitle: root.dataset.productTitle,
-            }),
+            body: JSON.stringify(mediaOnly
+              ? { intent: "append-review-media", token: mediaReminderToken, mediaUrls }
+              : {
+                  ...Object.fromEntries(new FormData(form).entries()),
+                  reviewerName: form.elements.anonymous.checked ? "Anonymous" : form.elements.reviewerName.value.trim(),
+                  mediaUrls,
+                  reviewType,
+                  productId,
+                  productTitle: root.dataset.productTitle,
+                }),
           });
           const contentType = response.headers.get("content-type") || "";
           const responseText = await response.text();
@@ -245,7 +283,7 @@
 
           form.reset();
           form.classList.add("is-submitted");
-          message.textContent = root.dataset.submitted;
+          message.textContent = result.message || root.dataset.submitted;
           message.classList.add("is-success");
           if (result.reward?.code) {
             const reward = document.createElement("p");

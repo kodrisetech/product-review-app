@@ -2,8 +2,8 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { getEmailTemplateSettings, sendConfiguredEmail } from "../email-templates.server";
-import { loadRewardSettings } from "../shopper-rewards.server";
+import { fillEmailTokens, getEmailTemplateSettings, sendConfiguredEmail, verifyReviewMediaToken } from "../email-templates.server";
+import { createMediaReviewDiscount, loadRewardSettings } from "../shopper-rewards.server";
 
 const MAX_NAME_LENGTH = 100;
 const MAX_EMAIL_LENGTH = 254;
@@ -125,7 +125,17 @@ async function getAppearances(shop: string) {
   const appearances: Record<string, Record<string, unknown>> = structuredClone(
     DEFAULT_APPEARANCES,
   );
+  let branding: Record<string, unknown> = { primaryColor: "#108474", ratingIcon: "star", storeHomeUrl: "" };
+  let language: Record<string, unknown> = { dateFormat: "MM/DD/YYYY" };
   for (const row of rows) {
+    if (row.widgetType === "branding" || row.widgetType === "language") {
+      try {
+        const values = JSON.parse(row.settings) as Record<string, unknown>;
+        if (row.widgetType === "branding") branding = { ...branding, ...values };
+        else language = { ...language, ...values };
+      } catch { /* Keep safe defaults for malformed preference JSON. */ }
+      continue;
+    }
     if (!(row.widgetType in appearances)) continue;
     try {
       appearances[row.widgetType] = {
@@ -137,8 +147,13 @@ async function getAppearances(shop: string) {
     }
   }
   if (appearances.badge.usePrimaryStarColor && generalSettings?.starColor) {
-    appearances.badge.starColor = generalSettings.starColor;
+    appearances.badge.starColor = branding.primaryColor || generalSettings.starColor;
   }
+  for (const appearance of Object.values(appearances)) {
+    if ("starColor" in appearance) appearance.starColor = branding.primaryColor || appearance.starColor;
+    if ("accentColor" in appearance) appearance.accentColor = branding.primaryColor || appearance.accentColor;
+  }
+  appearances.branding = { ...branding, ...language };
   return appearances;
 }
 
@@ -338,6 +353,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     productId,
     reviews,
   );
+  const brand = widgetAppearances.branding || {};
   return json({
     reviews,
     aiReviewSummary,
@@ -345,7 +361,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
     averageRating: rating._avg.rating ?? 0,
     ratingDistribution,
     widgetAppearances,
-    widgetSettings: widgetSettings ?? {
+    widgetSettings: {
+      ...(widgetSettings ?? {
       layout: "STANDARD",
       accentColor: "#008060",
       starColor: "#F5A623",
@@ -355,6 +372,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
       intro: "Your feedback helps other shoppers make the right choice.",
       formHeading: "Share your experience",
       submitLabel: "Submit review",
+      }),
+      accentColor: String(brand.primaryColor || widgetSettings?.accentColor || "#108474"),
+      starColor: String(brand.primaryColor || widgetSettings?.starColor || "#108474"),
     },
   });
 }
@@ -394,6 +414,30 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   const input = payload as Record<string, unknown>;
+  if (input.intent === "append-review-media") {
+    const reviewId = verifyReviewMediaToken(input.token);
+    const additions = Array.isArray(input.mediaUrls) ? input.mediaUrls : [];
+    if (!reviewId) return json({ error: "This media link has expired. Ask the store for a new one." }, 403);
+    if (!additions.length || additions.length > 3 || additions.some((item) => {
+      if (typeof item !== "string") return true;
+      const image = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(item) && item.length <= 700_000;
+      const video = /^data:video\/(mp4|webm);base64,[A-Za-z0-9+/]+=*$/.test(item) && item.length <= 1_400_000;
+      return !image && !video;
+    }) || additions.filter((item) => typeof item === "string" && item.startsWith("data:video/")).length > 1) {
+      return json({ error: "Add up to 3 supported photos or videos. Images must be under 500 KB and video under 1 MB." }, 400);
+    }
+    const review = await db.review.findFirst({ where: { id: reviewId, shop: session.shop, reviewType: "PRODUCT" } });
+    if (!review) return json({ error: "Review not found for this store." }, 404);
+    let existing: string[] = [];
+    try { existing = JSON.parse(review.mediaUrls || "[]"); } catch { existing = []; }
+    const combined = [...existing, ...additions as string[]];
+    if (combined.length > 3 || combined.filter((item) => item.startsWith("data:video/")).length > 1) {
+      return json({ error: "This review already has the maximum allowed media." }, 400);
+    }
+    await db.review.update({ where: { id: review.id }, data: { mediaUrls: JSON.stringify(combined) } });
+    return json({ success: true, message: "Thanks. Your photo or video was added to your review." });
+  }
+
   const productId = getProductId(input.productId);
   if (input.resource === "question") {
     const questionModel = (db as any).customerQuestion;
@@ -422,6 +466,8 @@ export async function action({ request }: ActionFunctionArgs) {
     } });
     return json({ success: true, message: "Your question was sent to the store. It will appear here after the store replies." }, 201);
   }
+  const reviewType = input.reviewType === "STORE" ? "STORE" : "PRODUCT";
+  const productIdForReview = reviewType === "STORE" ? "STORE" : productId;
   const reviewerName =
     typeof input.reviewerName === "string" ? input.reviewerName.trim() : "";
   const reviewerEmail =
@@ -432,7 +478,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const rating =
     typeof input.rating === "number" ? input.rating : Number(input.rating);
 
-  if (!productId) return json({ error: "A valid productId is required." }, 400);
+  if (!productIdForReview) return json({ error: "A valid productId is required." }, 400);
   if (!reviewerName || reviewerName.length > MAX_NAME_LENGTH) {
     return json(
       { error: `Name must be between 1 and ${MAX_NAME_LENGTH} characters.` },
@@ -491,22 +537,25 @@ export async function action({ request }: ActionFunctionArgs) {
     );
   }
 
+  let product: { title: string; handle: string } | null = null;
   let productPayload: {
-    data?: { product?: { id: string; title: string } | null };
+    data?: { product?: { id: string; title: string; handle: string } | null };
     errors?: unknown[];
   };
   try {
-    const productResponse = await admin.graphql(
+    if (reviewType === "PRODUCT") {
+      const productResponse = await admin.graphql(
       `#graphql
         query ReviewSubmissionProduct($id: ID!) {
           product(id: $id) {
             id
             title
+            handle
           }
         }
       `,
-      { variables: { id: `gid://shopify/Product/${productId}` } },
-    );
+        { variables: { id: `gid://shopify/Product/${productIdForReview}` } },
+      );
 
     if (!productResponse.ok) {
       console.error(
@@ -516,15 +565,15 @@ export async function action({ request }: ActionFunctionArgs) {
       return json({ error: "Unable to verify this product right now." }, 502);
     }
 
-    productPayload = (await productResponse.json()) as typeof productPayload;
+      productPayload = (await productResponse.json()) as typeof productPayload;
+      if (productPayload.errors?.length || !productPayload.data?.product) {
+        return json({ error: "The selected product could not be verified." }, 400);
+      }
+      product = productPayload.data.product as { title: string; handle: string };
+    }
   } catch (error) {
     console.error("Review product verification failed.", error);
     return json({ error: "Unable to verify this product right now." }, 502);
-  }
-
-  const product = productPayload.data?.product;
-  if (productPayload.errors?.length || !product) {
-    return json({ error: "The selected product could not be verified." }, 400);
   }
 
   let review: { id: string };
@@ -532,8 +581,9 @@ export async function action({ request }: ActionFunctionArgs) {
     review = await db.review.create({
       data: {
         shop: session.shop,
-        productId,
-        productTitle: product.title,
+        productId: productIdForReview,
+        productTitle: product?.title || null,
+        productHandle: product?.handle || null,
         reviewerName,
         reviewerEmail: reviewerEmail || null,
         rating,
@@ -541,6 +591,7 @@ export async function action({ request }: ActionFunctionArgs) {
         body,
         mediaUrls: JSON.stringify(mediaUrls),
         status: "PENDING",
+        reviewType,
         verifiedPurchase: false,
       },
       select: { id: true },
@@ -550,17 +601,38 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ error: "Unable to save your review right now." }, 500);
   }
 
-  const reward = await loadRewardSettings(session.shop, "coupon").catch(() => null);
+  let reward: { code: string; message: string; discountUrl: string } | null = null;
+  if (reviewType === "PRODUCT" && mediaUrls.length > 0) {
+    try {
+      const rewardSettings = await loadRewardSettings(session.shop, "coupon");
+      if (rewardSettings.enabled) {
+        const code = await createMediaReviewDiscount(admin, rewardSettings, review.id);
+        await db.review.update({ where: { id: review.id }, data: { rewardCode: code } });
+        reward = {
+          code,
+          message: rewardSettings.message || "Thanks for sharing a photo or video! Here is a discount for your next order.",
+          discountUrl: `https://${session.shop}/discount/${encodeURIComponent(code)}?redirect=/`,
+        };
+      }
+    } catch (error) {
+      console.error("Review saved, but the media review coupon could not be created.", { reviewId: review.id, error });
+    }
+  }
   if (reviewerEmail) {
     try {
       const emailSettings = await getEmailTemplateSettings(session.shop);
-      if (emailSettings.reviewConfirmation) {
+      const confirmationEnabled = reviewType === "STORE" ? emailSettings.storeReviewConfirmation : emailSettings.reviewConfirmation;
+      if (confirmationEnabled) {
+        const prefix = reviewType === "STORE" ? "storeReviewThankyou" : "productReviewThankyou";
         await sendConfiguredEmail({
           shop: session.shop,
           to: reviewerEmail,
-          subject: "We received your review",
-          heading: "Thanks for sharing your experience",
-          message: `Hi ${reviewerName}, we received your review for ${product.title}. It will appear on the store after the merchant approves it.`,
+          subject: fillEmailTokens(emailSettings[`${prefix}Subject` as keyof typeof emailSettings] as string, { customer_name: reviewerName, product_title: product?.title || "our store" }),
+          heading: fillEmailTokens(emailSettings[`${prefix}Heading` as keyof typeof emailSettings] as string, { customer_name: reviewerName, product_title: product?.title || "our store" }),
+          message: fillEmailTokens(emailSettings[`${prefix}Message` as keyof typeof emailSettings] as string, { customer_name: reviewerName, product_title: product?.title || "our store" }),
+          buttonLabel: emailSettings[`${prefix}Button` as keyof typeof emailSettings] as string,
+          buttonUrl: `https://${session.shop}`,
+          styled: emailSettings.smartStyling && emailSettings.smartEmailTemplate,
           idempotencyKey: `review-confirmation-${review.id}`,
         });
       }
@@ -572,14 +644,7 @@ export async function action({ request }: ActionFunctionArgs) {
     {
       success: true,
       reviewId: review.id,
-      reward:
-        reward?.enabled && reward.code
-          ? {
-              code: reward.code,
-              message: reward.message || "Thanks for sharing your experience! Enjoy this offer on your next order.",
-              discountUrl: `https://${session.shop}/discount/${encodeURIComponent(reward.code)}?redirect=/`,
-            }
-          : null,
+      reward,
     },
     201,
   );

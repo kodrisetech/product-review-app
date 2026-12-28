@@ -74,6 +74,7 @@
           if (!rating || (!rating.reviewCount && appearance.showWhenNoReviews === false) || card.querySelector(`[data-kr-rating-handle="${CSS.escape(handle)}"]`)) return;
           const count = Number(rating.reviewCount) || 0;
           const score = Number(rating.averageRating) || 0;
+          const icon = window.KRReviewsApp.widgetAppearances?.branding?.ratingIcon === 'heart' ? ['♥', '♡'] : ['★', '☆'];
           const starCount = Math.min(5, Math.max(1, Number(appearance.starCount) || 5));
           const filled = count ? Math.round(score * starCount / 5) : 0;
           const badge = document.createElement('span');
@@ -84,7 +85,7 @@
           badge.style.setProperty('--kr-badge-font-size', `${appearance.fontSize || 14}px`);
           const stars = document.createElement('span');
           stars.className = 'kr-collection-rating__stars';
-          stars.textContent = '★'.repeat(filled) + '☆'.repeat(starCount - filled);
+          stars.textContent = icon[0].repeat(filled) + icon[1].repeat(starCount - filled);
           stars.setAttribute('aria-label', count ? `${score.toFixed(1)} out of 5 stars` : 'No reviews');
           badge.append(stars);
           if (appearance.textDisplay !== 'stars-only') {

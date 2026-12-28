@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { getEmailTemplateSettings, sendConfiguredEmail } from "../email-templates.server";
+import { fillEmailTokens, getEmailTemplateSettings, sendConfiguredEmail } from "../email-templates.server";
 
 const PAGE_SIZE = 25;
 const STATUS_VALUES = ["PENDING", "APPROVED", "REJECTED", "SPAM", "ARCHIVED"];
@@ -298,9 +298,12 @@ export async function action({ request }: ActionFunctionArgs) {
           await sendConfiguredEmail({
             shop: session.shop,
             to: review.reviewerEmail,
-            subject: "The store replied to your review",
-            heading: "There’s a reply to your review",
-            message: `Hi ${review.reviewerName}, the store replied to your review${review.productTitle ? ` about ${review.productTitle}` : ""}: ${reply.trim()}`,
+            subject: fillEmailTokens(emailSettings.reviewReplySubject, { customer_name: review.reviewerName, product_title: review.productTitle || "your purchase", reply: reply.trim() }),
+            heading: fillEmailTokens(emailSettings.reviewReplyHeading, { customer_name: review.reviewerName, product_title: review.productTitle || "your purchase", reply: reply.trim() }),
+            message: fillEmailTokens(emailSettings.reviewReplyMessage, { customer_name: review.reviewerName, product_title: review.productTitle || "your purchase", reply: reply.trim() }),
+            buttonLabel: emailSettings.reviewReplyButton,
+            buttonUrl: `https://${session.shop}`,
+            styled: emailSettings.smartStyling && emailSettings.smartEmailTemplate,
             idempotencyKey: `review-reply-${review.id}-${Date.now()}`,
           });
         }
