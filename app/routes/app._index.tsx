@@ -1,14 +1,32 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import dashboardCss from "../styles/dashboard.css?url";
+import { Link, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiKey, authenticate } from "../shopify.server";
 import db from "../db.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-
 const REVIEW_EMBED_HANDLE = "kr-reviews-app-embed";
 const REVIEW_WIDGET_HANDLE = "reviews_display";
-
+export const links = () => [
+  {
+    rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=Manrope:wght@600;700&display=swap",
+  },
+  {
+    rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap",
+  },
+  {
+    rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&display=swap",
+  },
+  {
+    rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block",
+  },
+  { rel: "stylesheet", href: dashboardCss },
+];
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
@@ -26,17 +44,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         target: "mainSection",
       }).toString()}`
     : null;
-
-  const [total, pending, approved, average, recentReviews] = await Promise.all([
-    db.review.count({ where: { shop } }),
-    db.review.count({ where: { shop, status: "PENDING" } }),
-    db.review.count({ where: { shop, status: "APPROVED" } }),
-    db.review.aggregate({
-      where: { shop, status: "APPROVED" },
-      _avg: { rating: true },
-    }),
+  const latest = (status?: string) =>
     db.review.findMany({
-      where: { shop },
+      where: { shop, status },
       orderBy: { createdAt: "desc" },
       take: 5,
       select: {
@@ -46,12 +56,37 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         reviewerName: true,
         rating: true,
         title: true,
+        body: true,
         status: true,
         createdAt: true,
       },
+    });
+  const [
+    total,
+    pending,
+    approved,
+    average,
+    recentReviews,
+    publishedReviews,
+    pendingReviews,
+    ratings,
+  ] = await Promise.all([
+    db.review.count({ where: { shop } }),
+    db.review.count({ where: { shop, status: "PENDING" } }),
+    db.review.count({ where: { shop, status: "APPROVED" } }),
+    db.review.aggregate({
+      where: { shop, status: "APPROVED" },
+      _avg: { rating: true },
+    }),
+    latest(),
+    latest("APPROVED"),
+    latest("PENDING"),
+    db.review.groupBy({
+      by: ["rating"],
+      where: { shop, status: "APPROVED" },
+      _count: true,
     }),
   ]);
-
   return {
     stats: {
       total,
@@ -60,13 +95,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       averageRating: average._avg.rating ?? 0,
     },
     recentReviews,
+    publishedReviews,
+    pendingReviews,
+    ratings,
     themeEditorUrl,
     reviewWidgetEditorUrl,
   };
 };
-
 function AppRatingCard() {
-  const [rating, setRating] = useState(0);
+  const shopify = useAppBridge();
+  const [requesting, setRequesting] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     try {
@@ -77,6 +116,18 @@ function AppRatingCard() {
       // Keep the card dismissible for this visit if storage is unavailable.
     }
   }, []);
+  async function requestReview() {
+    setRequesting(true);
+    setUnavailable(false);
+    try {
+      const result = await shopify.reviews.request();
+      setUnavailable(!result.success);
+    } catch {
+      setUnavailable(true);
+    } finally {
+      setRequesting(false);
+    }
+  }
   if (dismissed) return null;
   const dismiss = () => {
     setDismissed(true);
@@ -86,66 +137,74 @@ function AppRatingCard() {
       // The in-memory dismissal still applies for the current view.
     }
   };
-
   return (
-    <s-section>
-      <div className="kr-app-rating-card">
-        <div className="kr-app-rating-card__copy">
-          <span className="kr-app-rating-card__mark" aria-hidden="true">
-            ✦
+    <div
+      id="feedback-card"
+      className="hidden lg:flex flex-col gap-gutter-sm p-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant"
+    >
+      <div className="flex items-start justify-between gap-gutter-xs">
+        <span className="font-label text-label-sm text-light-on-surface">
+          Rate KR Product Reviews
+        </span>
+        <button
+          onClick={dismiss}
+          type="button"
+          id="dismiss-feedback"
+          aria-label="Dismiss rating prompt"
+          className="inline-flex items-center justify-center w-6 h-6 rounded-xs text-light-on-surface-variant hover:bg-light-surface-container-high transition-colors duration-state-change ease-state-change"
+        >
+          <span
+            className="material-symbols-outlined text-title-md"
+            aria-hidden="true"
+          >
+            close
           </span>
-          <div>
-            <h2>How’s your experience with KR Product Reviews?</h2>
-            <p>
-              {rating
-                ? "Thanks for your rating!"
-                : "Rate us by clicking the stars."}
-            </p>
-          </div>
-        </div>
-        <div className="kr-app-rating-card__actions">
-          <div
-            className="kr-app-rating-card__stars"
-            role="group"
-            aria-label="Rate KR Product Reviews"
-          >
-            {[1, 2, 3, 4, 5].map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-label={`${value} ${value === 1 ? "star" : "stars"}`}
-                aria-pressed={rating === value}
-                onClick={() => setRating(value)}
-              >
-                {value <= rating ? "★" : "☆"}
-              </button>
-            ))}
-          </div>
-          <button
-            className="kr-app-rating-card__dismiss"
-            type="button"
-            onClick={dismiss}
-          >
-            Dismiss
-          </button>
-        </div>
+        </button>
       </div>
-    </s-section>
+      <p className="font-body text-body-sm text-light-on-surface-variant">
+        Choose your rating in Shopify.
+      </p>
+      <div
+        className="flex items-center gap-gutter-xs"
+        role="group"
+        aria-label="Rate app from 1 to 5 stars"
+      >
+        {[1, 2, 3, 4, 5].map((value) => (
+          <button
+            key={value}
+            onClick={requestReview}
+            disabled={requesting}
+            type="button"
+            className="feedback-star text-light-on-surface-variant hover:text-star transition-colors duration-state-change"
+            aria-label={`Open Shopify review form (star ${value} of 5)`}
+          >
+            <span
+              className="material-symbols-outlined text-headline-md"
+              aria-hidden="true"
+            >
+              star
+            </span>
+          </button>
+        ))}
+      </div>
+      {unavailable && (
+        <p role="status" className="font-body text-body-sm">
+          Shopify cannot open the review form right now. Try again later.
+        </p>
+      )}
+    </div>
   );
 }
-
-function PlanTrialChip() {
-  return (
-    <span className="kr-plan-chip">
-      <span className="kr-plan-chip__dot" aria-hidden="true" />
-      Free plan <span aria-hidden="true">·</span> 15-day free trial available
-    </span>
-  );
-}
-
 export default function Index() {
-  const { stats, recentReviews, themeEditorUrl, reviewWidgetEditorUrl } =
-    useLoaderData<typeof loader>();
+  const {
+    stats,
+    recentReviews,
+    publishedReviews,
+    pendingReviews,
+    ratings,
+    themeEditorUrl,
+    reviewWidgetEditorUrl,
+  } = useLoaderData<typeof loader>();
   const shopify = useAppBridge();
   const [activation, setActivation] = useState<
     "checking" | "enabled" | "not-enabled" | "error"
@@ -154,9 +213,7 @@ export default function Index() {
     "checking" | "enabled" | "not-enabled" | "error"
   >("checking");
   const [activationError, setActivationError] = useState("");
-  const [showDashboard, setShowDashboard] = useState(false);
   const statusCheckId = useRef(0);
-
   const checkEmbedStatus = useCallback(async () => {
     const checkId = ++statusCheckId.current;
     setActivation("checking");
@@ -191,10 +248,8 @@ export default function Index() {
       setActivationError(
         "Shopify could not confirm the published theme status. Check your connection and try again.",
       );
-      setShowDashboard(false);
     }
   }, [shopify]);
-
   useEffect(() => {
     let disposed = false;
     const refreshWhenVisible = () => {
@@ -213,312 +268,507 @@ export default function Index() {
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [checkEmbedStatus]);
-
-  const enabled = activation === "enabled";
-  if (!enabled || widgetActivation !== "enabled" || !showDashboard) {
-    const stepsDone = Number(enabled) + Number(widgetActivation === "enabled");
-    const statusLabel =
-      activation === "checking"
-        ? "Checking status"
-        : activation === "enabled"
-          ? "Enabled"
-          : activation === "error"
-            ? "Could not check"
-            : "Not enabled";
-
-    return (
-      <s-page heading="KR Product Reviews" inlineSize="base">
-        <s-section>
-          <s-box border="base" borderRadius="large" padding="large">
-            <s-stack gap="base">
-              <div className="kr-home-brand">
-                <span className="kr-home-brand__mark" aria-hidden="true">
-                  ★
-                </span>
-                <div>
-                  <span className="kr-home-brand__eyebrow">
-                    YOUR REVIEWS, MADE SIMPLE
-                  </span>
-                  <h1 className="kr-home-title">KR Product Reviews</h1>
-                </div>
-              </div>
-              <PlanTrialChip />
-              <s-paragraph>
-                Set up your storefront in two quick steps. Shopify confirms each
-                step from your published theme.
-              </s-paragraph>
-              <s-text type="strong">
-                Setup progress · {stepsDone} of 2 steps complete
-              </s-text>
-              <div
-                role="progressbar"
-                aria-label="Storefront setup progress"
-                aria-valuemin={0}
-                aria-valuemax={2}
-                aria-valuenow={stepsDone}
-                className="kr-setup-progress"
-              >
-                <div
-                  className="kr-setup-progress__value"
-                  style={{ width: `${stepsDone * 50}%` }}
-                />
-              </div>
-              <s-box border="base" borderRadius="base" padding="base">
-                <s-stack gap="small">
-                  <s-heading>Step 1 · Enable the app embed</s-heading>
-                  <s-text color="subdued">
-                    Connect KR Reviews to your storefront.
-                  </s-text>
-                  <s-badge
-                    tone={
-                      enabled
-                        ? "success"
-                        : activation === "checking"
-                          ? "warning"
-                          : "critical"
-                    }
-                  >
-                    {enabled ? "✓ Completed" : statusLabel}
-                  </s-badge>
-                  {!enabled && (
-                    <s-button
-                      variant="primary"
-                      disabled={!themeEditorUrl}
-                      onClick={() => {
-                        if (themeEditorUrl) window.open(themeEditorUrl, "_top");
-                      }}
-                    >
-                      Enable App Embed
-                    </s-button>
-                  )}
-                </s-stack>
-              </s-box>
-              <s-box border="base" borderRadius="base" padding="base">
-                <s-stack gap="small">
-                  <s-heading>Step 2 · Add the review widget</s-heading>
-                  <s-text color="subdued">
-                    Add the Product reviews block to a product template. It
-                    includes the review form, which opens in a pop-up when
-                    shoppers choose “Write a review.” Add the standalone Review
-                    submission form block only if you want a separate form.
-                  </s-text>
-                  <s-badge
-                    tone={
-                      widgetActivation === "enabled"
-                        ? "success"
-                        : widgetActivation === "checking"
-                          ? "warning"
-                          : widgetActivation === "error"
-                            ? "critical"
-                            : "warning"
-                    }
-                  >
-                    {widgetActivation === "enabled"
-                      ? "✓ Completed"
-                      : widgetActivation === "checking"
-                        ? "Checking status"
-                        : widgetActivation === "error"
-                          ? "Could not check"
-                          : "Not enabled"}
-                  </s-badge>
-                  {enabled && widgetActivation !== "enabled" && (
-                    <s-button
-                      variant="primary"
-                      disabled={!reviewWidgetEditorUrl}
-                      onClick={() => {
-                        if (reviewWidgetEditorUrl)
-                          window.open(reviewWidgetEditorUrl, "_top");
-                      }}
-                    >
-                      Add Review Widget
-                    </s-button>
-                  )}
-                </s-stack>
-              </s-box>
-              {activation === "error" && (
-                <s-banner tone="critical">{activationError}</s-banner>
-              )}
-              {enabled && widgetActivation === "enabled" ? (
-                <>
-                  <s-banner tone="success">
-                    Setup is complete. Both integrations are active on your
-                    published theme.
-                  </s-banner>
-                  <s-button
-                    variant="primary"
-                    onClick={() => setShowDashboard(true)}
-                  >
-                    Continue to Dashboard
-                  </s-button>
-                </>
-              ) : (
-                <s-button
-                  variant="secondary"
-                  onClick={() => void checkEmbedStatus()}
-                >
-                  Refresh setup status
-                </s-button>
-              )}
-              <s-text color="subdued">
-                Enable the embed and add the Product reviews block in the theme
-                editor, then save and publish. Status reflects Shopify’s
-                published theme. The standalone Review submission form block is
-                optional.
-              </s-text>
-            </s-stack>
-          </s-box>
-        </s-section>
-        <AppRatingCard />
-        <s-section heading="Dashboard overview">
-          <s-grid gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap="base">
-            <s-grid-item>
-              <s-box border="base" borderRadius="base" padding="base">
-                <s-text color="subdued">Total reviews</s-text>
-                <s-heading>{stats.total}</s-heading>
-              </s-box>
-            </s-grid-item>
-            <s-grid-item>
-              <s-box border="base" borderRadius="base" padding="base">
-                <s-text color="subdued">Pending</s-text>
-                <s-heading>{stats.pending}</s-heading>
-              </s-box>
-            </s-grid-item>
-            <s-grid-item>
-              <s-box border="base" borderRadius="base" padding="base">
-                <s-text color="subdued">Average rating</s-text>
-                <s-heading>
-                  {stats.averageRating
-                    ? `${stats.averageRating.toFixed(1)} / 5`
-                    : "—"}
-                </s-heading>
-              </s-box>
-            </s-grid-item>
-          </s-grid>
-          <s-stack direction="inline" gap="base" padding="base">
-            <s-button href="/app/reviews">Open review management</s-button>
-            <s-button href="/app/collect-reviews?tab=overview">Collect reviews</s-button>
-          </s-stack>
-        </s-section>
-      </s-page>
-    );
-  }
-
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState(0);
+  const rows = [recentReviews, publishedReviews, pendingReviews][filter];
+  const steps =
+    Number(activation === "enabled") + Number(widgetActivation === "enabled");
+  const complete = steps === 2;
+  const checking = activation === "checking";
   return (
-    <s-page heading="Product Reviews" inlineSize="base">
-      <s-button slot="primary-action" variant="primary" href="/app/reviews">
-        Manage reviews
-      </s-button>
-      <s-button slot="secondary-actions" href="/app/reviews?section=requests">
-        Review requests
-      </s-button>
-      <s-section>
-        <PlanTrialChip />
-        <s-banner tone="info">
-          Customer reviews are collected as pending and appear here for
-          moderation.
-        </s-banner>
-      </s-section>
-
-      <s-grid gridTemplateColumns="repeat(4, minmax(0, 1fr))" gap="base">
-        <s-grid-item>
-          <s-box border="base" padding="base" borderRadius="base">
-            <s-text color="subdued">Total reviews</s-text>
-            <s-heading>{stats.total}</s-heading>
-          </s-box>
-        </s-grid-item>
-        <s-grid-item>
-          <s-box border="base" padding="base" borderRadius="base">
-            <s-text color="subdued">Average rating</s-text>
-            <s-heading>
-              {stats.averageRating
-                ? `${stats.averageRating.toFixed(1)} / 5`
-                : "—"}
-            </s-heading>
-            <s-text color="subdued">Approved reviews</s-text>
-          </s-box>
-        </s-grid-item>
-        <s-grid-item>
-          <s-box border="base" padding="base" borderRadius="base">
-            <s-text color="subdued">Pending reviews</s-text>
-            <s-heading>{stats.pending}</s-heading>
-          </s-box>
-        </s-grid-item>
-        <s-grid-item>
-          <s-box border="base" padding="base" borderRadius="base">
-            <s-text color="subdued">Published reviews</s-text>
-            <s-heading>{stats.approved}</s-heading>
-          </s-box>
-        </s-grid-item>
-      </s-grid>
-
-      <AppRatingCard />
-      <s-section heading="Recent reviews" padding="base">
-        {recentReviews.length === 0 ? (
-          <s-box padding="base" background="subdued" borderRadius="base">
-            <s-stack gap="base" alignItems="center">
-              <s-icon type="star" size="base" />
-              <s-heading>No reviews yet</s-heading>
-              <s-paragraph>
-                New submissions will appear here after a customer sends the
-                storefront review form.
-              </s-paragraph>
-            </s-stack>
-          </s-box>
-        ) : (
-          <s-stack gap="base">
-            {recentReviews.map((review) => (
-              <s-box
-                key={review.id}
-                border="base"
-                borderRadius="base"
-                padding="base"
+    <div id="kr-dashboard">
+      <div className="bg-light-surface text-light-on-surface font-body antialiased">
+        <div className="flex flex-col">
+          <header className="flex items-center justify-between gap-gutter-md p-gutter-lg bg-light-surface-container-lowest border-b border-light-outline-variant">
+            <div className="flex items-center gap-gutter-md">
+              <div className="w-9 h-9 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                <span
+                  className="material-symbols-outlined text-headline-md"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                  aria-hidden="true"
+                >
+                  star
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="font-title text-title-md text-light-on-surface">
+                  KR Product Reviews
+                </span>
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Free plan · 15-day trial
+                </span>
+              </div>
+            </div>
+            <AppRatingCard />
+          </header>
+          <main className="flex-1 min-w-0 p-page-margin">
+            <div className="max-w-6xl mx-auto flex flex-col gap-gutter-xl">
+              <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+                <div className="flex flex-col gap-gutter-xs">
+                  <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
+                    Dashboard overview
+                  </h1>
+                  <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                    Track storefront ratings, moderate customer reviews, and
+                    manage automated requests.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+                  <Link
+                    to="/app/review-requests"
+                    className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                  >
+                    <span className="font-label text-label-lg">
+                      Automated review requests
+                    </span>
+                  </Link>
+                  <Link
+                    to="/app/reviews"
+                    className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-primary-container transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                  >
+                    <span className="font-label text-label-lg">
+                      Open review management
+                    </span>
+                  </Link>
+                </div>
+              </header>
+              <section
+                aria-label="Storefront integration status"
+                className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md"
               >
-                <s-stack gap="small">
-                  <s-stack direction="inline" gap="base" alignItems="center">
-                    <s-heading>{review.title || "Product review"}</s-heading>
-                    <s-badge
-                      tone={
-                        review.status === "APPROVED"
-                          ? "success"
-                          : review.status === "REJECTED"
-                            ? "critical"
-                            : "warning"
-                      }
+                <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+                  <div className="flex flex-wrap items-center gap-gutter-md">
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-success-container text-on-success-container"
                     >
-                      {review.status}
-                    </s-badge>
-                  </s-stack>
-                  <s-text>
-                    {review.productTitle || `Product ${review.productId}`}
-                  </s-text>
-                  <s-text>
-                    {"★".repeat(review.rating)}
-                    {"☆".repeat(5 - review.rating)} · {review.rating}/5
-                  </s-text>
-                  <s-text color="subdued">
-                    By {review.reviewerName} ·{" "}
-                    {new Date(review.createdAt).toLocaleDateString()}
-                  </s-text>
-                </s-stack>
-              </s-box>
-            ))}
-          </s-stack>
-        )}
-      </s-section>
-
-      <s-section heading="Getting started">
-        <s-unordered-list>
-          <s-list-item>Add the review form block to a product page</s-list-item>
-          <s-list-item>Review pending submissions</s-list-item>
-          <s-list-item>
-            Approve reviews to make them available to the storefront API
-          </s-list-item>
-        </s-unordered-list>
-      </s-section>
-    </s-page>
+                      <span
+                        className="material-symbols-outlined text-body-sm"
+                        aria-hidden="true"
+                      >
+                        {complete ? "check_circle" : "info"}
+                      </span>
+                      <span className="font-label text-label-sm">
+                        {checking
+                          ? "Checking setup…"
+                          : `${complete ? "Setup complete" : "Setup"} · ${steps} of 2 active`}
+                      </span>
+                    </span>
+                    <p className="font-body text-body-sm text-light-on-surface-variant">
+                      {activationError ||
+                        (complete
+                          ? "App embed and product reviews widget are live on your published theme."
+                          : "Enable the app embed and review widget on your published theme.")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    id="toggle-setup-details"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                    aria-controls="setup-steps-drawer"
+                    className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change"
+                  >
+                    <span
+                      className="font-label text-label-sm"
+                      id="toggle-setup-label"
+                    >
+                      {open ? "Hide steps" : "View steps"}
+                    </span>
+                    <span
+                      className="material-symbols-outlined text-title-md"
+                      id="toggle-setup-icon"
+                      aria-hidden="true"
+                    >
+                      {open ? "expand_less" : "expand_more"}
+                    </span>
+                  </button>
+                </div>
+                <div
+                  id="setup-steps-drawer"
+                  hidden={!open}
+                  className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md pt-gutter-md border-t border-light-surface-container-high"
+                >
+                  <div className="p-gutter-lg rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-start justify-between gap-gutter-md">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-light-on-surface">
+                        Step 1 · Enable the app embed
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Connect KR Reviews to your storefront theme.
+                      </span>
+                    </div>
+                    {activation === "enabled" ? (
+                      <span className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container shrink-0">
+                        <span
+                          className="material-symbols-outlined text-label-sm"
+                          aria-hidden="true"
+                        >
+                          check
+                        </span>
+                        <span className="font-label text-label-sm">
+                          Completed
+                        </span>
+                      </span>
+                    ) : themeEditorUrl ? (
+                      <a
+                        className="font-label text-label-sm text-light-primary"
+                        target="_top"
+                        href={themeEditorUrl}
+                      >
+                        Open theme editor
+                      </a>
+                    ) : null}
+                  </div>
+                  <div className="p-gutter-lg rounded-sm bg-light-surface-container-low border border-light-outline-variant flex items-start justify-between gap-gutter-md">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-light-on-surface">
+                        Step 2 · Add the review widget
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        {widgetActivation === "enabled"
+                          ? "Product reviews block active on product template."
+                          : "Add the product reviews block to your product template."}
+                      </span>
+                    </div>
+                    {widgetActivation === "enabled" ? (
+                      <span className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container shrink-0">
+                        <span
+                          className="material-symbols-outlined text-label-sm"
+                          aria-hidden="true"
+                        >
+                          check
+                        </span>
+                        <span className="font-label text-label-sm">
+                          Completed
+                        </span>
+                      </span>
+                    ) : reviewWidgetEditorUrl ? (
+                      <a
+                        className="font-label text-label-sm text-light-primary"
+                        target="_top"
+                        href={reviewWidgetEditorUrl}
+                      >
+                        Open theme editor
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+                {open && !complete && (
+                  <button
+                    className="font-label text-label-sm"
+                    disabled={checking}
+                    onClick={() => void checkEmbedStatus()}
+                  >
+                    Check status
+                  </button>
+                )}
+              </section>
+              <section
+                aria-label="Key metrics"
+                className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch"
+              >
+                <article className="h-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-card-pad flex flex-col justify-between gap-gutter-md">
+                  <header className="flex items-center justify-between gap-gutter-sm">
+                    <h2 className="font-title text-title-md text-light-on-surface">
+                      Total reviews
+                    </h2>
+                    <span
+                      className="material-symbols-outlined text-headline-md text-light-on-surface-variant"
+                      aria-hidden="true"
+                    >
+                      reviews
+                    </span>
+                  </header>
+                  <div className="flex items-baseline justify-between gap-gutter-sm">
+                    <p className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface tabular-nums">
+                      {stats.total}
+                    </p>
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      {stats.total === stats.approved
+                        ? "Published on storefront"
+                        : stats.approved + " published on storefront"}
+                    </span>
+                  </div>
+                </article>
+                <article className="h-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-card-pad flex flex-col justify-between gap-gutter-md">
+                  <header className="flex items-center justify-between gap-gutter-sm">
+                    <h2 className="font-title text-title-md text-light-on-surface">
+                      Pending
+                    </h2>
+                    <span
+                      className="material-symbols-outlined text-headline-md text-light-on-surface-variant"
+                      aria-hidden="true"
+                    >
+                      pending_actions
+                    </span>
+                  </header>
+                  <div className="flex items-baseline justify-between gap-gutter-sm">
+                    <p className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface tabular-nums">
+                      {stats.pending}
+                    </p>
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      {stats.pending
+                        ? "Awaiting moderation"
+                        : "All reviews moderated"}
+                    </span>
+                  </div>
+                </article>
+                <article className="h-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-card-pad flex flex-col justify-between gap-gutter-md">
+                  <header className="flex items-center justify-between gap-gutter-sm">
+                    <h2 className="font-title text-title-md text-light-on-surface">
+                      Average rating
+                    </h2>
+                    <span
+                      className="material-symbols-outlined text-headline-md text-star"
+                      style={{ fontVariationSettings: "'FILL' 1" }}
+                      aria-hidden="true"
+                    >
+                      star
+                    </span>
+                  </header>
+                  <div className="flex items-baseline justify-between gap-gutter-sm">
+                    <p className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface tabular-nums">
+                      {stats.approved
+                        ? stats.averageRating.toFixed(1)
+                        : "\u2014"}{" "}
+                      <span className="font-headline text-headline-md text-light-on-surface-variant">
+                        / 5
+                      </span>
+                    </p>
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Across {stats.approved} reviews
+                    </span>
+                  </div>
+                </article>
+              </section>
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+                <div className="lg:col-span-8 flex flex-col gap-gutter-md">
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+                    <h2 className="font-headline text-headline-md text-light-on-surface">
+                      Recent reviews
+                    </h2>
+                    <div
+                      className="flex items-center gap-gutter-xs"
+                      role="tablist"
+                      aria-label="Filter reviews"
+                    >
+                      {["All", "Published", "Pending"].map((label, index) => (
+                        <button
+                          type="button"
+                          role="tab"
+                          key={label}
+                          aria-selected={filter === index}
+                          onClick={() => setFilter(index)}
+                          className={
+                            filter === index
+                              ? "review-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container transition-colors duration-state-change ease-state-change"
+                              : "review-filter-btn px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change"
+                          }
+                        >
+                          <span className="font-label text-label-sm">
+                            {label} (
+                            {
+                              [stats.total, stats.approved, stats.pending][
+                                index
+                              ]
+                            }
+                            )
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="w-full overflow-x-auto rounded-md border border-light-outline-variant bg-light-surface-container-lowest">
+                    <table
+                      hidden={!rows.length}
+                      className="w-full text-left border-collapse"
+                      id="reviews-table"
+                    >
+                      <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                        <tr>
+                          <th scope="col" className="px-gutter-lg py-gutter-md">
+                            <span className="font-label text-label-sm text-light-on-surface-variant">
+                              Customer &amp; review
+                            </span>
+                          </th>
+                          <th scope="col" className="px-gutter-lg py-gutter-md">
+                            <span className="font-label text-label-sm text-light-on-surface-variant">
+                              Product
+                            </span>
+                          </th>
+                          <th scope="col" className="px-gutter-lg py-gutter-md">
+                            <span className="font-label text-label-sm text-light-on-surface-variant">
+                              Rating
+                            </span>
+                          </th>
+                          <th scope="col" className="px-gutter-lg py-gutter-md">
+                            <span className="font-label text-label-sm text-light-on-surface-variant">
+                              Status
+                            </span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody
+                        className="divide-y divide-light-surface-container-high"
+                        id="reviews-tbody"
+                      >
+                        {rows.map((review) => (
+                          <tr
+                            key={review.id}
+                            className="hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change"
+                          >
+                            <td className="px-gutter-lg py-gutter-md">
+                              <div className="flex flex-col gap-gutter-xs">
+                                <span className="font-title text-title-md text-light-on-surface">
+                                  {review.reviewerName}
+                                </span>
+                                <span className="font-body text-body-sm text-light-on-surface-variant">
+                                  {review.title || review.body}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-gutter-lg py-gutter-md">
+                              <span className="font-body text-body-sm text-light-on-surface">
+                                {review.productTitle || review.productId}
+                              </span>
+                            </td>
+                            <td className="px-gutter-lg py-gutter-md">
+                              <span className="inline-flex items-center gap-gutter-xs">
+                                <span
+                                  className="material-symbols-outlined text-body-md text-star"
+                                  style={{ fontVariationSettings: "'FILL' 1" }}
+                                  aria-hidden="true"
+                                >
+                                  star
+                                </span>
+                                <span className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                                  {review.rating.toFixed(1)}
+                                </span>
+                              </span>
+                            </td>
+                            <td className="px-gutter-lg py-gutter-md">
+                              <span
+                                className={
+                                  review.status === "APPROVED"
+                                    ? "inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container"
+                                    : "inline-flex px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-high"
+                                }
+                              >
+                                <span className="font-label text-label-sm">
+                                  {review.status === "APPROVED"
+                                    ? "Published"
+                                    : review.status.toLowerCase()}
+                                </span>
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div
+                      id="empty-pending-state"
+                      hidden={!!rows.length}
+                      className="p-card-pad text-center flex flex-col items-center gap-gutter-sm"
+                    >
+                      <span
+                        className="material-symbols-outlined text-headline-lg text-light-on-surface-variant"
+                        aria-hidden="true"
+                      >
+                        task_alt
+                      </span>
+                      <p className="font-title text-title-md text-light-on-surface">
+                        {
+                          [
+                            "No reviews yet",
+                            "No published reviews",
+                            "No pending reviews",
+                          ][filter]
+                        }
+                      </p>
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        {filter === 2
+                          ? "All customer submissions have been reviewed."
+                          : "Reviews will appear here."}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="lg:col-span-4 flex flex-col gap-gutter-lg">
+                  <article className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-card-pad flex flex-col gap-gutter-lg">
+                    <header className="flex items-center justify-between gap-gutter-sm">
+                      <h2 className="font-title text-title-md text-light-on-surface">
+                        Rating breakdown
+                      </h2>
+                      <span className="font-mono text-mono-md text-light-on-surface-variant tabular-nums">
+                        {stats.approved} total
+                      </span>
+                    </header>
+                    <div className="flex flex-col gap-gutter-md">
+                      {[5, 4, 3, 2, 1].map((score) => {
+                        const count =
+                          ratings.find((item) => item.rating === score)
+                            ?._count ?? 0;
+                        return (
+                          <div
+                            key={score}
+                            className="flex items-center gap-gutter-md"
+                          >
+                            <span className="font-mono text-mono-md text-light-on-surface w-8 tabular-nums">
+                              {score} ★
+                            </span>
+                            <div className="flex-1 h-2 rounded-full bg-light-surface-container-high overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-star"
+                                style={{
+                                  width:
+                                    (count / Math.max(stats.approved, 1)) *
+                                      100 +
+                                    "%",
+                                }}
+                              ></div>
+                            </div>
+                            <span className="font-mono text-mono-md text-light-on-surface-variant w-6 text-right tabular-nums">
+                              {count}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </article>
+                  <article className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-card-pad flex flex-col gap-gutter-md">
+                    <header className="flex items-center justify-between gap-gutter-sm">
+                      <h2 className="font-title text-title-md text-light-on-surface">
+                        Automated review requests
+                      </h2>
+                      <span className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-high text-light-on-surface-variant">
+                        <span className="font-label text-label-sm">Ready</span>
+                      </span>
+                    </header>
+                    <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
+                      Invite verified buyers to leave a product review
+                      automatically after order fulfillment.
+                    </p>
+                    <footer className="pt-gutter-sm border-t border-light-surface-container-high">
+                      <Link
+                        to="/app/review-requests#request-settings"
+                        className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                      >
+                        <span className="font-label text-label-lg">
+                          Configure requests
+                        </span>
+                      </Link>
+                    </footer>
+                  </article>
+                </div>
+              </section>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
   );
 }
-
 export const headers: HeadersFunction = (headersArgs) => {
   return boundary.headers(headersArgs);
 };

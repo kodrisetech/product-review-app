@@ -67,6 +67,7 @@ redirect_urls = [
 
 [build]
 automatically_update_urls_on_dev = true
+dev_store_url = "app-testing-nawaz.myshopify.com"
 
 [app_proxy]
 url = "/proxy/reviews"

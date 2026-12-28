@@ -11,32 +11,13 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createHash, randomBytes } from "node:crypto";
 import { apiKey, authenticate } from "../shopify.server";
+import { previewAssets } from "../review-preview.server";
+import { ReviewPreview } from "../ReviewPreview";
 import db from "../db.server";
 import {
   loadRewardSettings,
   saveRewardSettings,
 } from "../shopper-rewards.server";
-
-function scrollPreviewTrack(
-  event: { currentTarget: HTMLButtonElement },
-  direction: number,
-) {
-  const root = event.currentTarget.closest(
-    ".kr-carousel-preview, .kr-widget-preview",
-  );
-  const track = root?.querySelector<HTMLElement>(
-    ".kr-carousel-preview__track, .kr-widget-preview__cards",
-  );
-  const card = track?.querySelector<HTMLElement>("article");
-  if (!track || !card) return;
-  const styles = getComputedStyle(track);
-  const gap =
-    Number.parseFloat(styles.columnGap) || Number.parseFloat(styles.gap) || 0;
-  track.scrollBy({
-    left: direction * (card.getBoundingClientRect().width + gap),
-    behavior: "smooth",
-  });
-}
 
 const IMPORT_LIMIT = 500;
 const EMAIL_TEMPLATE_DEFAULTS = {
@@ -290,11 +271,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
       : null;
   return {
     panel,
+    previewAssets,
     view,
     editing: url.searchParams.get("edit") === "1",
     popup: url.searchParams.get("popup") === "1",
     themeEditorUrls: {
-      reviews: themeEditorUrl("reviews_display"),
       cards: themeEditorUrl("cards_carousel"),
       testimonials: themeEditorUrl("testimonials_carousel"),
       videos: themeEditorUrl("videos_carousel"),
@@ -515,9 +496,7 @@ export async function action({ request }: ActionFunctionArgs) {
       });
     }
     return redirect(
-      data.get("exit") === "1"
-        ? `/app/settings?panel=review-widget&saved=1${popupQuery}`
-        : `/app/settings?panel=review-widget&edit=1&saved=1${popupQuery}`,
+      `/app/settings?panel=review-widget&edit=1&saved=1${popupQuery}`,
     );
   }
 
@@ -744,9 +723,7 @@ export async function action({ request }: ActionFunctionArgs) {
       update: { settings: JSON.stringify(values), updatedAt: new Date() },
     });
     return redirect(
-      data.get("exit") === "1"
-        ? `/app/settings?panel=review-widget${popupQuery}`
-        : `/app/settings?panel=${widgetType}&edit=1&saved=1${popupQuery}`,
+      `/app/settings?panel=${widgetType}&edit=1&saved=1${popupQuery}`,
     );
   }
 
@@ -941,7 +918,6 @@ function SettingsContent({
     themeEditorUrls,
     settings,
     appearances,
-    counts,
     saved,
     pricingPlanUrl,
     couponSettings,
@@ -1040,6 +1016,9 @@ function SettingsContent({
   const [previewMode, setPreviewMode] = useState<"desktop" | "mobile">(
     "desktop",
   );
+  const gridColumns = Number(appearanceValues.gridColumns || appearances.reviewGrid.columns);
+  const gridRows = Number(appearanceValues.gridRows || appearances.reviewGrid.rows);
+  const carouselNavigation = String(appearanceValues.carouselNavigation || appearances.reviewCarousel.navigation);
   const selectedWidget = WIDGET_TYPES.find(([id]) => id === panel);
   const modalTitle =
     panel === "review-widget"
@@ -1065,7 +1044,87 @@ function SettingsContent({
       body: "Comfortable, well made, and easy to use. The colours look just like the photos.",
     },
   ];
-  const editingLayout = draft.layout.toLowerCase();
+  const cardPreviewReviews = [
+    ...sampleReviews,
+    {
+      name: "Avery L.",
+      date: "October 9, 2026",
+      rating: 5,
+      title: "Worth it",
+      body: "Exactly what I wanted, and the quality holds up after daily use.",
+    },
+    {
+      name: "Sam P.",
+      date: "October 4, 2026",
+      rating: 5,
+      title: "Would buy again",
+      body: "Clear photos, fast delivery, and it looks just as good in person.",
+    },
+    {
+      name: "Riley M.",
+      date: "September 28, 2026",
+      rating: 4,
+      title: "Solid pick",
+      body: "Nice finish and easy to use. Happy with this one.",
+    },
+    {
+      name: "Casey N.",
+      date: "September 21, 2026",
+      rating: 5,
+      title: "Just right",
+      body: "Comfortable from day one and it matches the description.",
+    },
+    {
+      name: "Noah T.",
+      date: "September 16, 2026",
+      rating: 4,
+      title: "Glad I ordered it",
+      body: "Well made, simple to use, and it arrived in good shape.",
+    },
+    {
+      name: "Quinn D.",
+      date: "September 11, 2026",
+      rating: 5,
+      title: "A favourite",
+      body: "The details are careful and it has become the one I reach for.",
+    },
+  ];
+  const [slide, setSlide] = useState(0);
+  const previewTrack = useRef<HTMLDivElement>(null);
+  const reviewDialog = useRef<HTMLDialogElement>(null);
+  const visibleCards = previewMode === "mobile" ? 1 : Number(appearanceValues.columns || 3);
+  const slideCount = appearanceKey === "testimonials"
+    ? sampleReviews.length
+    : cardPreviewReviews.length - visibleCards + 1;
+  const activeSlide = Math.min(slide, slideCount - 1);
+  const testimonial = sampleReviews[activeSlide] || sampleReviews[0];
+
+  function selectSlide(index: number) {
+    const next = (index + slideCount) % slideCount;
+    setSlide(next);
+    const track = previewTrack.current;
+    if (track) {
+      const first = track.children[0].getBoundingClientRect();
+      track.scrollTo({
+        left: track.children[next].getBoundingClientRect().left - first.left,
+        behavior: "smooth",
+      });
+    }
+  }
+
+  function previewDots(label: string) {
+    return Array.from({ length: slideCount }, (_, index) => (
+      <button
+        key={index}
+        type="button"
+        aria-label={label + " " + (index + 1)}
+        aria-pressed={activeSlide === index}
+        className={activeSlide === index ? "is-active" : undefined}
+        onClick={() => selectSlide(index)}
+      />
+    ));
+  }
+
 
   return (
     <s-page heading={popup ? "" : "Settings"} inlineSize="large">
@@ -1236,15 +1295,14 @@ function SettingsContent({
                                 <option value="CAROUSEL">Carousel view</option>
                               </select>
                             </label>
+                            <input type="hidden" name="gridColumns" value={gridColumns} />
+                            <input type="hidden" name="gridRows" value={gridRows} />
+                            <input type="hidden" name="carouselNavigation" value={carouselNavigation} />
                             {draft.layout === "CAROUSEL" && (
                               <label>
                                 Carousel controls
                                 <select
-                                  name="carouselNavigation"
-                                  value={String(
-                                    appearanceValues.carouselNavigation ||
-                                      appearances.reviewCarousel.navigation,
-                                  )}
+                                  value={carouselNavigation}
                                   onChange={(event) =>
                                     updateAppearance(
                                       "carouselNavigation",
@@ -1389,11 +1447,7 @@ function SettingsContent({
                                 <label>
                                   Columns
                                   <select
-                                    name="gridColumns"
-                                    value={String(
-                                      appearanceValues.gridColumns ||
-                                        appearances.reviewGrid.columns,
-                                    )}
+                                    value={gridColumns}
                                     onChange={(event) =>
                                       updateAppearance(
                                         "gridColumns",
@@ -1409,11 +1463,7 @@ function SettingsContent({
                                 <label>
                                   Rows
                                   <select
-                                    name="gridRows"
-                                    value={String(
-                                      appearanceValues.gridRows ||
-                                        appearances.reviewGrid.rows,
-                                    )}
+                                    value={gridRows}
                                     onChange={(event) =>
                                       updateAppearance(
                                         "gridRows",
@@ -1434,26 +1484,10 @@ function SettingsContent({
                                 <s-button type="submit" variant="primary">
                                   Save and apply theme
                                 </s-button>
-                                <button
-                                  className="kr-editor-exit"
-                                  type="submit"
-                                  name="exit"
-                                  value="1"
-                                >
-                                  Save and exit
-                                </button>
                               </s-stack>
                             </div>
                           </div>
                         </Form>
-                        {themeEditorUrls.reviews && (
-                          <s-button
-                            href={themeEditorUrls.reviews}
-                            target="_top"
-                          >
-                            Open Shopify theme editor
-                          </s-button>
-                        )}
                       </s-section>
                     </div>
                   </s-grid-item>
@@ -1482,153 +1516,15 @@ function SettingsContent({
                       <div
                         className={`kr-preview-viewport${previewMode === "mobile" ? " kr-preview-viewport--mobile" : ""}`}
                       >
-                      <div
-                        className={`kr-widget-preview kr-widget-preview--${editingLayout}`}
-                        style={{
-                          color: draft.textColor,
-                          borderColor: draft.accentColor,
-                        }}
-                      >
-                        <h2>{draft.heading || "Customer reviews"}</h2>
-                        <p className="kr-widget-preview__intro">
-                          {draft.intro}
-                        </p>
-                        <div
-                          className="kr-widget-preview__rating-summary"
-                          style={
-                            draft.layout === "CARD"
-                              ? { background: draft.cardColor }
-                              : undefined
-                          }
-                        >
-                          <div
-                            className="kr-widget-preview__summary"
-                            style={{ color: draft.starColor }}
-                          >
-                            <strong>4.5</strong>
-                            <span aria-label="4.5 out of 5 stars">★★★★★</span>
-                            <small style={{ color: draft.textColor }}>
-                              2 sample reviews
-                            </small>
-                          </div>
-                          <div className="kr-widget-preview__rating-rows">
-                            {[5, 4, 3, 2, 1].map((rating) => {
-                              const count = sampleReviews.filter(
-                                (review) => review.rating === rating,
-                              ).length;
-                              return (
-                                <div
-                                  className="kr-widget-preview__rating-row"
-                                  key={rating}
-                                >
-                                  <span>{rating} ★</span>
-                                  <span className="kr-widget-preview__rating-bar">
-                                    <span
-                                      style={{
-                                        width: `${(count / sampleReviews.length) * 100}%`,
-                                        background: draft.starColor,
-                                      }}
-                                    />
-                                  </span>
-                                  <span>{count}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div
-                          className="kr-widget-preview__cards"
-                          style={
-                            draft.layout === "CARD"
-                              ? {
-                                  gridTemplateColumns: `repeat(${Number(appearanceValues.gridColumns || appearances.reviewGrid.columns)}, minmax(0, 1fr))`,
-                                  maxHeight: `${Number(appearanceValues.gridRows || appearances.reviewGrid.rows) * 230}px`,
-                                  overflowY: "auto",
-                                }
-                              : undefined
-                          }
-                        >
-                          {sampleReviews.map((review) => (
-                            <article
-                              key={review.name}
-                              style={{
-                                background:
-                                  editingLayout === "minimal"
-                                    ? "transparent"
-                                    : draft.cardColor,
-                                borderColor: `${draft.textColor}25`,
-                              }}
-                            >
-                              <div
-                                className="kr-widget-preview__stars"
-                                style={{ color: draft.starColor }}
-                                aria-label={`${review.rating} out of 5 stars`}
-                              >
-                                {"★".repeat(review.rating)}
-                                {"☆".repeat(5 - review.rating)}
-                              </div>
-                              <div className="kr-widget-preview__profile">
-                                <span className="kr-widget-preview__avatar">
-                                  {review.name[0]}
-                                </span>
-                                <span>
-                                  <strong>{review.name}</strong>
-                                  <small>{review.date}</small>
-                                </span>
-                              </div>
-                              <h3>{review.title}</h3>
-                              <p>{review.body}</p>
-                            </article>
-                          ))}
-                        </div>
-                        {draft.layout === "CAROUSEL" && (
-                          <div
-                            className="kr-preview-carousel-controls"
-                            aria-label="Carousel controls preview"
-                          >
-                            {String(
-                              appearanceValues.carouselNavigation ||
-                                appearances.reviewCarousel.navigation,
-                            ) === "dots" ? (
-                              <>
-                                <button
-                                  type="button"
-                                  aria-label="Review 1"
-                                  className="is-active"
-                                />
-                                <button type="button" aria-label="Review 2" />
-                                <button type="button" aria-label="Review 3" />
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  aria-label="Previous reviews"
-                                  onClick={(event) => scrollPreviewTrack(event, -1)}
-                                >
-                                  ←
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Next reviews"
-                                  onClick={(event) => scrollPreviewTrack(event, 1)}
-                                >
-                                  →
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          style={{
-                            background: draft.accentColor,
-                            color: "#fff",
-                          }}
-                        >
-                          Write a review
-                        </button>
-                      </div>
+                        <ReviewPreview
+                          assets={data.previewAssets}
+                          settings={draft}
+                          reviews={cardPreviewReviews}
+                          columns={gridColumns}
+                          rows={gridRows}
+                          navigation={carouselNavigation}
+                          mobile={previewMode === "mobile"}
+                        />
                       </div>
                     </s-section>
                   </s-grid-item>
@@ -2074,14 +1970,6 @@ function SettingsContent({
                                   <s-button type="submit" variant="primary">
                                     Save changes
                                   </s-button>
-                                  <button
-                                    className="kr-editor-exit"
-                                    type="submit"
-                                    name="exit"
-                                    value="1"
-                                  >
-                                    Save and exit
-                                  </button>
                                 </s-stack>
                               </div>
                             </div>
@@ -2221,7 +2109,7 @@ function SettingsContent({
                                 >
                                   <span
                                     style={{
-                                      color: Boolean(appearanceValues.usePrimaryStarColor) ? settings.starColor : String(appearanceValues.starColor),
+                                      color: appearanceValues.usePrimaryStarColor ? settings.starColor : String(appearanceValues.starColor),
                                     }}
                                   >
                                     {"★".repeat(Math.round(4.8 * Number(appearanceValues.starCount || 5) / 5))}{"☆".repeat(Number(appearanceValues.starCount || 5) - Math.round(4.8 * Number(appearanceValues.starCount || 5) / 5))}
@@ -2241,6 +2129,12 @@ function SettingsContent({
                               <h2>{String(appearanceValues.heading)}</h2>
                               <p>Reviews from verified shoppers</p>
                               <div
+                                ref={previewTrack}
+                                onScroll={({ currentTarget: track }) => {
+                                  const first = track.children[0].getBoundingClientRect();
+                                  const step = track.children[1].getBoundingClientRect().left - first.left;
+                                  if (step > 0) setSlide(Math.max(0, Math.min(slideCount - 1, Math.round(track.scrollLeft / step))));
+                                }}
                                 className={`kr-carousel-preview__track${appearanceKey === "videos" ? " kr-carousel-preview__track--videos" : ""}`}
                                 style={
                                   {
@@ -2248,7 +2142,7 @@ function SettingsContent({
                                   } as React.CSSProperties
                                 }
                               >
-                                {sampleReviews.map((review) => (
+                                {cardPreviewReviews.map((review) => (
                                   <article
                                     key={review.name}
                                     style={{
@@ -2271,7 +2165,7 @@ function SettingsContent({
                                         ),
                                       }}
                                     >
-                                      ★★★★★
+                                      {"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}
                                     </div>
                                     <strong>{review.name}</strong>
                                     <small>{review.date}</small>
@@ -2287,38 +2181,20 @@ function SettingsContent({
                                 {String(
                                   appearanceValues.navigation || "arrows",
                                 ) === "dots" ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      aria-label="Review 1"
-                                      className="is-active"
-                                    />
-                                    <button
-                                      type="button"
-                                      aria-label="Review 2"
-                                    />
-                                    <button
-                                      type="button"
-                                      aria-label="Review 3"
-                                    />
-                                  </>
+                                  previewDots("Review")
                                 ) : (
                                   <>
                                     <button
                                       type="button"
                                       aria-label="Previous reviews"
-                                      onClick={(event) =>
-                                        scrollPreviewTrack(event, -1)
-                                      }
+                                      onClick={() => selectSlide(activeSlide - 1)}
                                     >
                                       ←
                                     </button>
                                     <button
                                       type="button"
                                       aria-label="Next reviews"
-                                      onClick={(event) =>
-                                        scrollPreviewTrack(event, 1)
-                                      }
+                                      onClick={() => selectSlide(activeSlide + 1)}
                                     >
                                       →
                                     </button>
@@ -2343,30 +2219,22 @@ function SettingsContent({
                                   color: String(appearanceValues.starColor),
                                 }}
                               >
-                                ★★★★★
+                                {"★".repeat(testimonial.rating)}{"☆".repeat(5 - testimonial.rating)}
                               </div>
                               <h2>{String(appearanceValues.heading)}</h2>
-                              <blockquote>“{sampleReviews[0].body}”</blockquote>
-                              <strong>{sampleReviews[0].name}</strong>
-                              <small>{sampleReviews[0].date}</small>
-                              <div className="kr-testimonial-preview__controls">
+                              <blockquote>“{testimonial.body}”</blockquote>
+                              <strong>{testimonial.name}</strong>
+                              <small>{testimonial.date}</small>
+                              <div className="kr-testimonial-preview__controls kr-preview-carousel-controls">
                                 {String(
                                   appearanceValues.navigation || "arrows",
                                 ) === "dots" ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      aria-label="Testimonial 1"
-                                      className="is-active"
-                                    />
-                                    <button
-                                      type="button"
-                                      aria-label="Testimonial 2"
-                                    />
-                                  </>
+                                  previewDots("Testimonial")
                                 ) : (
                                   <>
                                     <button
+                                      aria-label="Previous testimonial"
+                                      onClick={() => selectSlide(activeSlide - 1)}
                                       type="button"
                                       style={{
                                         borderColor: String(
@@ -2379,8 +2247,10 @@ function SettingsContent({
                                     >
                                       ←
                                     </button>
-                                    <span>1 / 2</span>
+                                    <span>{activeSlide + 1} / {slideCount}</span>
                                     <button
+                                      aria-label="Next testimonial"
+                                      onClick={() => selectSlide(activeSlide + 1)}
                                       type="button"
                                       style={{
                                         borderColor: String(
@@ -2425,6 +2295,7 @@ function SettingsContent({
                                 <p>{sampleReviews[0].body}</p>
                                 <small>— {sampleReviews[0].name}</small>
                                 <button
+                                  onClick={() => reviewDialog.current?.showModal()}
                                   type="button"
                                   style={{
                                     background: String(
@@ -2463,7 +2334,7 @@ function SettingsContent({
                               <blockquote>“{sampleReviews[0].body}”</blockquote>
                               <strong>{sampleReviews[0].name}</strong>
                               <small>{sampleReviews[0].date}</small>
-                              <a href="#reviews">Read all reviews →</a>
+                              <button type="button" onClick={() => reviewDialog.current?.showModal()}>Read all reviews →</button>
                             </div>
                           ) : appearanceKey === "grid" ? (
                             <div
@@ -2486,7 +2357,7 @@ function SettingsContent({
                                 {appearanceValues.rows || 4} rows
                               </p>
                               <div className="kr-grid-preview__cards">
-                                {sampleReviews
+                                {cardPreviewReviews
                                   .slice(
                                     0,
                                     Number(appearanceValues.columns || 3) *
@@ -2509,7 +2380,7 @@ function SettingsContent({
                                           ),
                                         }}
                                       >
-                                        ★★★★★
+                                        {"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}
                                       </div>
                                       <strong>{review.name}</strong>
                                       <small>{review.date}</small>
@@ -2559,7 +2430,7 @@ function SettingsContent({
                                   color: String(appearanceValues.starColor),
                                 }}
                               >
-                                ★★★★★　4.8 / 5
+                                ★★★★★{"\u3000"}4.8 / 5
                               </strong>
                               <p>
                                 Shoppers often praise the quality, comfort, and
@@ -2571,6 +2442,18 @@ function SettingsContent({
                               </small>
                             </div>
                           ) : null}
+                        {(appearanceKey === "popup" || appearanceKey === "snippets") && (
+                          <dialog ref={reviewDialog} className="kr-preview-dialog" aria-label="Review preview">
+                            {(appearanceKey === "popup" ? sampleReviews.slice(0, 1) : cardPreviewReviews).map(review => (
+                              <article key={review.name}>
+                                <h3>{review.title}</h3>
+                                <strong>{review.name} - {review.rating}/5</strong>
+                                <p>{review.body}</p>
+                              </article>
+                            ))}
+                            <button type="button" onClick={() => reviewDialog.current?.close()}>Close</button>
+                          </dialog>
+                        )}
                         </div>
                       </s-section>
                     </s-grid-item>

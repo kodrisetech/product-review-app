@@ -148,16 +148,6 @@ button.kr-widget-choice {
   font-weight: 500;
   cursor: pointer;
 }
-.kr-editor-exit {
-  padding: 10px 16px;
-  border: 1px solid #8c9196;
-  border-radius: 7px;
-  background: #fff;
-  color: #202223;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
 .kr-editor-controls input:not([type="color"]),
 .kr-editor-controls textarea,
 .kr-editor-controls select {
@@ -482,7 +472,11 @@ button.kr-widget-choice {
   margin-top: 4px;
   opacity: 0.7;
 }
-.kr-snippet-preview a {
+.kr-snippet-preview button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
   display: inline-block;
   margin-top: 16px;
   color: inherit;
@@ -726,6 +720,19 @@ button.kr-widget-choice {
 }
 .kr-widget-preview--card article {
   box-shadow: 0 5px 16px #20222314;
+}
+.kr-widget-preview--card .kr-widget-preview__stars {
+  font-size: 1.55rem;
+  letter-spacing: 2px;
+}
+.kr-widget-preview--card .kr-widget-preview__profile strong {
+  font-size: 1.125rem;
+}
+.kr-widget-preview--card article h3 {
+  font-size: 1.25rem;
+}
+.kr-widget-preview--card article p {
+  font-size: 1.125rem;
 }
 .kr-widget-preview--minimal article {
   border-color: transparent !important;
@@ -1589,3 +1596,15 @@ body {
   .kr-reward-layout { grid-template-columns: minmax(0, 1fr); }
   .kr-reward-steps-card ol { display: grid; gap: .45rem; }
 }
+
+
+.kr-preview-dialog {
+  width: min(420px, 85%);
+  max-height: 75vh;
+  border: 1px solid #dfe3e8;
+  border-radius: 12px;
+  padding: 20px;
+  color: inherit;
+}
+.kr-preview-dialog::backdrop { background: #20222355; }
+.kr-preview-dialog button { cursor: pointer; padding: 6px 12px; }
