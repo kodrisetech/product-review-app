@@ -11,6 +11,8 @@ type FulfilledOrderPayload = {
     first_name?: string;
     last_name?: string;
   } | null;
+  source_name?: string;
+  shipping_address?: { country_code?: string | null } | null;
   line_items?: Array<{
     product_id?: string | number | null;
     title?: string;
@@ -34,9 +36,13 @@ export async function action({ request }: ActionFunctionArgs) {
     return new Response();
   }
 
-  const requestSettings = await db.reviewRequestSettings.findUnique({
-    where: { shop },
-  });
+  const [requestSettings, scheduleRow] = await Promise.all([
+    db.reviewRequestSettings.findUnique({ where: { shop } }),
+    db.widgetCustomization.findUnique({
+      where: { shop_widgetType: { shop, widgetType: "reviewRequestSchedule" } },
+      select: { settings: true },
+    }),
+  ]);
   // Require explicit merchant opt-in; an absent settings row is disabled.
   if (!requestSettings?.enabled) return new Response();
 
@@ -78,7 +84,23 @@ export async function action({ request }: ActionFunctionArgs) {
   const envDelayMinutes = process.env.REVIEW_REQUEST_DELAY_MINUTES
     ? Number(process.env.REVIEW_REQUEST_DELAY_MINUTES)
     : Number(process.env.REVIEW_REQUEST_DELAY_DAYS ?? "7") * 24 * 60;
-  const configuredDelayMinutes = requestSettings?.delayMinutes ?? envDelayMinutes;
+  let schedule = {
+    domesticCountryCode: "US",
+    domesticDelayDays: Math.ceil((requestSettings?.delayMinutes ?? envDelayMinutes) / 1440),
+    internationalDelayDays: Math.ceil((requestSettings?.delayMinutes ?? envDelayMinutes) / 1440),
+    posDelayDays: Math.ceil((requestSettings?.delayMinutes ?? envDelayMinutes) / 1440),
+  };
+  try {
+    schedule = { ...schedule, ...(scheduleRow?.settings ? JSON.parse(scheduleRow.settings) : {}) };
+  } catch { /* use the current shared delay when a stored schedule is invalid */ }
+  const isPos = /pos/i.test(order.source_name || "");
+  const countryCode = order.shipping_address?.country_code?.toUpperCase();
+  const selectedDelayDays = isPos
+    ? schedule.posDelayDays
+    : countryCode && countryCode !== schedule.domesticCountryCode
+      ? schedule.internationalDelayDays
+      : schedule.domesticDelayDays;
+  const configuredDelayMinutes = Number(selectedDelayDays) * 1440;
   const delayMinutes = Number.isFinite(configuredDelayMinutes)
     ? Math.min(60 * 24 * 60, Math.max(24 * 60, Math.floor(configuredDelayMinutes)))
     : 7 * 24 * 60;

@@ -4,3 +4,13 @@
 .kr-faq details { margin:8px 0; padding:16px 18px; border:1px solid #e1e3e5; border-radius:10px; background:var(--kr-faq-card,#fff); }
 .kr-faq summary { cursor:pointer; font-weight:650; }
 .kr-faq details p { margin:12px 0 0; line-height:1.6; white-space:pre-wrap; }
+.kr-faq__questions { margin-top:28px; padding-top:20px; border-top:1px solid #e1e3e5; }
+.kr-faq__questions h3 { margin:0 0 14px; }
+.kr-faq__question-form { display:grid; gap:12px; margin-top:18px; }
+.kr-faq__question-form label { display:grid; gap:6px; font-size:.9rem; font-weight:600; }
+.kr-faq__question-form input, .kr-faq__question-form textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #c9cfcc; border-radius:7px; font:inherit; }
+.kr-faq__question-form textarea { resize:vertical; }
+.kr-faq__question-form button { justify-self:start; padding:10px 16px; border:0; border-radius:7px; background:#008060; color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+.kr-faq__question-message { min-height:1.2em; margin:0; font-size:.85rem; }
+.kr-faq__question-message[data-tone="success"] { color:#007a5c; }
+.kr-faq__question-message[data-tone="error"] { color:#b42318; }

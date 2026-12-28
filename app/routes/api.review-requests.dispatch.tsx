@@ -1,17 +1,8 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import db from "../db.server";
+import { fillEmailTokens, getEmailTemplateSettings, sendConfiguredEmail } from "../email-templates.server";
 
 const MAX_BATCH_SIZE = 25;
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  })[character]!);
-}
 
 async function dispatchReviewRequests(request: Request) {
   if (request.method !== "POST" && request.method !== "GET") {
@@ -45,7 +36,6 @@ async function dispatchReviewRequests(request: Request) {
           shop: { in: enabledShops.map((settings) => settings.shop) },
           status: "QUEUED",
           scheduledAt: { lte: now },
-          productHandle: { not: null },
         },
         orderBy: { scheduledAt: "asc" },
         take: MAX_BATCH_SIZE,
@@ -55,25 +45,28 @@ async function dispatchReviewRequests(request: Request) {
   let failed = 0;
 
   for (const item of due) {
-    const productUrl = `https://${item.shop}/products/${encodeURIComponent(item.productHandle!)}?kr_review=1`;
-    const safeName = escapeHtml(item.customerName || "there");
-    const safeProduct = escapeHtml(item.productTitle);
-    let response: Response;
+    const emailSettings = await getEmailTemplateSettings(item.shop);
+    const productUrl = item.productHandle
+      ? `https://${item.shop}/products/${encodeURIComponent(item.productHandle)}?kr_review=1`
+      : emailSettings.storeReviewFallback ? `https://${item.shop}` : null;
+    if (!productUrl) {
+      await db.reviewRequest.update({ where: { id: item.id }, data: { status: "FAILED", lastError: "Product link is unavailable and store review fallback is disabled." } });
+      failed++;
+      continue;
+    }
     try {
-      response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "Idempotency-Key": `review-request-${item.id}`,
-        },
-        body: JSON.stringify({
-          from,
-          to: [item.customerEmail],
-          subject: `How are you enjoying ${item.productTitle}?`,
-          html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#202223;line-height:1.6"><p>Hi ${safeName},</p><h1 style="font-size:24px">How was your purchase?</h1><p>We hope you’re enjoying <strong>${safeProduct}</strong>. Would you take a moment to share your rating and review?</p><p style="margin:28px 0"><a href="${productUrl}" style="background:#008060;color:#fff;text-decoration:none;padding:13px 22px;border-radius:6px;display:inline-block">Rate and review</a></p><p>Thanks for shopping with us.</p></div>`,
-        }),
+      const accepted = await sendConfiguredEmail({
+        shop: item.shop,
+        to: item.customerEmail,
+        subject: fillEmailTokens(emailSettings.requestSubject, { customer_name: item.customerName || "there", product_title: item.productTitle }),
+        heading: emailSettings.requestHeading,
+        message: fillEmailTokens(emailSettings.requestMessage, { customer_name: item.customerName || "there", product_title: item.productTitle }),
+        buttonLabel: emailSettings.requestButton,
+        buttonUrl: productUrl,
+        styled: emailSettings.smartStyling && emailSettings.smartEmailTemplate,
+        idempotencyKey: `review-request-${item.id}`,
       });
+      if (!accepted) throw new Error("Resend is not configured or did not accept the message.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Network error.";
       await db.reviewRequest.update({
@@ -84,22 +77,8 @@ async function dispatchReviewRequests(request: Request) {
       failed++;
       continue;
     }
-
-    if (response.ok) {
-      await db.reviewRequest.update({
-        where: { id: item.id },
-        data: { status: "SENT", sentAt: new Date() },
-      });
-      sent++;
-    } else {
-      const body = (await response.text()).slice(0, 500);
-      console.error("Resend rejected a review request email.", response.status, body);
-      await db.reviewRequest.update({
-        where: { id: item.id },
-        data: { status: "FAILED", lastError: body || `Resend returned HTTP ${response.status}.` },
-      });
-      failed++;
-    }
+    await db.reviewRequest.update({ where: { id: item.id }, data: { status: "SENT", sentAt: new Date() } });
+    sent++;
   }
 
   return Response.json({ processed: due.length, sent, failed });

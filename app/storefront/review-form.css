@@ -1,6 +1,6 @@
 .kr-review-form {
-  width: min(600px, calc(100% - 32px));
-  max-width: 600px;
+  width: min(448px, calc(100% - 32px));
+  max-width: 448px;
   max-height: min(88vh, 850px);
   overflow-y: auto;
   margin: auto;
